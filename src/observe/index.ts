@@ -129,7 +129,7 @@ export function buildContextSummary(
     breakdownPct: breakdownPct as Record<keyof BreakdownDetail, number> & Record<string, number>,
     breakdownSumDelta: breakdownDelta,
     breakdownSumConsistent: breakdownDelta <= BREAKDOWN_SUM_TOLERANCE,
-    loadedSkills: bd.loadedSkills ?? [],
+    loadedSkills: bd.loadedSkills ?? null,
     maxContextWindow: validMaxContextWindow,
     pressure,
   };
@@ -509,6 +509,8 @@ function observeTask(
       : buildContextSummary(rawBreakdown, maxContextWindow);
   if (context === null) {
     unavailableMetrics.push(`tasks[${taskId}].context`);
+  } else if (context.loadedSkills === null) {
+    unavailableMetrics.push(`tasks[${taskId}].context.loadedSkills`);
   }
 
   // 2. Turn metrics (assistant turns)
@@ -522,7 +524,7 @@ function observeTask(
   for (const a of tcAnomalies) anomalies.push(a);
 
   // 5. Tool inventory — delegate to focused module.
-  const toolDefinitionTokens = rawBreakdown?.breakdown.toolDefinitions ?? 0;
+  const toolDefinitionTokens = rawBreakdown?.breakdown.toolDefinitions ?? null;
   const { inventory: toolInventory, anomalies: invAnomalies } = extractToolInventory(
     taskId,
     messages,

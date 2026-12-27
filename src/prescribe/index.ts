@@ -14,11 +14,12 @@
  * Markdown. Free-form strings are validated against a strict allowlist and
  * dropped when they do not match.
  *
- * Allowed imports: src/domain/types.ts.
+ * Allowed imports: src/domain/ and local prescription helpers.
  * Forbidden imports: parser, observe, compare, CLI/UI and Node APIs.
  */
 
 import type { EpochMs, Finding, Prescription } from "../domain/types";
+import { identifier } from "../domain/identifier";
 import { prescriptionId } from "./determinism";
 export { prescribeOverheadReduction } from "./overhead";
 export { prescribeMcpEnablement } from "./mcp";
@@ -58,8 +59,6 @@ const DOCUMENT_HEADER =
   "hindsight comment naming the finding kind and how many findings support it. " +
   "Review before committing. -->";
 
-/** Identifier-like values only: binaries, tool names, catalogue groups. */
-const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
 /** Catalogue labels: short human text without markup or path separators. */
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,79}$/;
 
@@ -160,10 +159,6 @@ function count(value: unknown): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 0
     ? value
     : null;
-}
-
-function identifier(value: unknown): string | null {
-  return typeof value === "string" && IDENTIFIER.test(value) ? value : null;
 }
 
 function label(value: unknown): string | null {
@@ -280,17 +275,15 @@ function redundantReadRule(findings: readonly AgentsMdFinding[]): Rule | null {
     const turns = count(finding.metric.distinctTurns);
     return turns !== null && turns > 0 ? turns - 1 : null;
   });
-  const detail =
-    extraTurns !== null
-      ? `${plural(reads.length, "file")} re-read in ${plural(extraTurns, "extra turn")} without changes`
-      : `${plural(reads.length, "file")} re-read without changes`;
+  const detail = plural(reads.length, "re-read segment") +
+    (extraTurns === null ? "" : ` across ${plural(extraTurns, "extra turn")}`);
 
   return {
     kind: "redundant-read",
     findingIds: ids(reads),
     text:
-      "Re-read a file only after editing it; otherwise reuse what was already read " +
-      `and prefer line ranges over full reads (${detail}).`,
+      "Reuse earlier reads and directory listings unless an edit or a command may have changed the result. " +
+      `Prefer line ranges over full reads (${detail}).`,
   };
 }
 

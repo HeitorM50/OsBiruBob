@@ -10,7 +10,7 @@
  * Forbidden network: fetch, XMLHttpRequest.
  */
 
-import type { ObserveReport, Comparison, ComparisonMetrics } from "../domain/types";
+import type { ContextSummary, ObserveReport, Comparison, ComparisonMetrics } from "../domain/types";
 
 interface InventoryCounts {
   available: number;
@@ -26,24 +26,18 @@ function permissionSetKey(perms: readonly string[]): string {
   return [...perms].sort().join(",");
 }
 
-/**
- * Pick the last root-task's approval summary allowedPermissions.
- * If there are no root tasks, returns an empty array.
- */
-function rootPermissions(report: ObserveReport): readonly string[] {
-  const rootTasks = report.tasks.filter((t) => !t.isSubtask);
-  // Completed tasks have no approval summary. Use the last root task that
-  // actually carries one, so a stripped task cannot silently turn the
-  // permission set into [] and make two different protocols look identical.
-  for (let i = rootTasks.length - 1; i >= 0; i--) {
-    const approval = rootTasks[i].approval;
+/** Use the last available root approval. An absent summary is not an empty set. */
+function rootPermissions(report: ObserveReport): readonly string[] | null {
+  const tasks = rootTasks(report);
+  for (let i = tasks.length - 1; i >= 0; i--) {
+    const approval = tasks[i].approval;
     if (approval !== null) return approval.allowedPermissions;
   }
-  return [];
+  return null;
 }
 
 function rootTasks(report: ObserveReport): ObserveReport["tasks"] {
-  return report.tasks.filter((task) => !task.isSubtask);
+  return report.tasks.filter((task) => !task.isSubtask && task.parentId === null);
 }
 
 /**
@@ -59,34 +53,35 @@ function sumContextTokens(report: ObserveReport): number {
   return rootTasks(report).reduce((acc, task) => acc + task.contextTokens, 0);
 }
 
-/** Sum fixedOverhead (contextWindowBreakdown.total) across root tasks. */
-function sumFixedOverhead(report: ObserveReport): number | null {
-  const withContext = rootTasks(report).filter((task) => task.context !== null);
-  if (withContext.length === 0) return null;
-  return withContext.reduce(
-    (acc, task) => acc + task.context!.fixedOverhead,
-    0
-  );
-}
-
-function sumConversationTokens(report: ObserveReport): number {
-  return rootTasks(report).reduce(
-    (acc, task) => acc + (task.context?.conversationTokens ?? 0),
-    0
-  );
-}
-
-function sumBreakdownField(
+/** A round total requires evidence from every root, including measured zeros. */
+function sumContext(
   report: ObserveReport,
-  field: "skills" | "projectRules"
+  measure: (context: ContextSummary) => number | null
 ): number | null {
   const tasks = rootTasks(report);
   if (tasks.length === 0) return null;
-  // Tasks without a breakdown contribute nothing, rather than being counted as
-  // zero-valued members of the sum.
-  const withContext = tasks.filter((t) => t.context !== null);
-  if (withContext.length === 0) return null;
-  return withContext.reduce((acc, task) => acc + task.context!.breakdown[field], 0);
+  let sum = 0;
+  for (const { context } of tasks) {
+    if (context === null) return null;
+    const value = measure(context);
+    if (value === null) return null;
+    sum += value;
+  }
+  return sum;
+}
+
+export function sumFixedOverhead(report: ObserveReport): number | null {
+  return sumContext(report, context => context.fixedOverhead);
+}
+
+function sumConversationTokens(report: ObserveReport): number | null {
+  return sumContext(report, context => context.conversationTokens);
+}
+
+function sumUndeclaredSkills(report: ObserveReport): number | null {
+  return sumContext(report, context =>
+    context.loadedSkills?.length === 0 ? context.breakdown.skills : null
+  );
 }
 
 function sumExternalCommands(report: ObserveReport): number {
@@ -126,10 +121,10 @@ function inventoryCounts(report: ObserveReport): InventoryCounts | null {
 
 /**
  * Sum projectRules tokens across root tasks.
- * Returns null when no root tasks exist (avoids emitting 0 for an absent metric).
+ * Returns null without complete root coverage.
  */
 function sumProjectRulesTokens(report: ObserveReport): number | null {
-  return sumBreakdownField(report, "projectRules");
+  return sumContext(report, context => context.breakdown.projectRules);
 }
 
 // ---------------------------------------------------------------------------
@@ -144,7 +139,7 @@ function sumProjectRulesTokens(report: ObserveReport): number | null {
  * - Subtasks are excluded from all aggregations (I-5).
  * - buildFailures* is absent — not derivable from the export (domain-model.md § Modelo 9).
  * - valid is false when the experiment protocol is broken:
- *     • allowedPermissions sets differ between rounds;
+ *     • allowedPermissions sets differ or cannot be verified;
  *     • root-task counts differ.
  *
  * @param reportA - ObserveReport for Round A (baseline).
@@ -153,11 +148,10 @@ function sumProjectRulesTokens(report: ObserveReport): number | null {
  */
 export function compare(reportA: ObserveReport, reportB: ObserveReport): Comparison {
   // ── Validity check ─────────────────────────────────────────────────────────
-  const rootCountA = reportA.tasks.filter((t) => !t.isSubtask).length;
-  const rootCountB = reportB.tasks.filter((t) => !t.isSubtask).length;
-
-  const permKeyA = permissionSetKey(rootPermissions(reportA));
-  const permKeyB = permissionSetKey(rootPermissions(reportB));
+  const rootCountA = rootTasks(reportA).length;
+  const rootCountB = rootTasks(reportB).length;
+  const permissionsA = rootPermissions(reportA);
+  const permissionsB = rootPermissions(reportB);
 
   let valid = true;
   let invalidReason: string | undefined;
@@ -165,9 +159,16 @@ export function compare(reportA: ObserveReport, reportB: ObserveReport): Compari
   if (rootCountA !== rootCountB) {
     valid = false;
     invalidReason = `Root task count differs: A has ${rootCountA}, B has ${rootCountB}`;
-  } else if (permKeyA !== permKeyB) {
+  } else if (permissionsA === null || permissionsB === null) {
     valid = false;
-    invalidReason = `allowedPermissions set differs: A=[${permKeyA}], B=[${permKeyB}]`;
+    invalidReason = "Cannot verify allowedPermissions because a round has no root approval summary.";
+  } else {
+    const permKeyA = permissionSetKey(permissionsA);
+    const permKeyB = permissionSetKey(permissionsB);
+    if (permKeyA !== permKeyB) {
+      valid = false;
+      invalidReason = `allowedPermissions set differs: A=[${permKeyA}], B=[${permKeyB}]`;
+    }
   }
 
   // ── Metrics ────────────────────────────────────────────────────────────────
@@ -195,8 +196,8 @@ export function compare(reportA: ObserveReport, reportB: ObserveReport): Compari
   const externalCommandsA = sumExternalCommands(reportA);
   const externalCommandsB = sumExternalCommands(reportB);
 
-  const skillTokensA = sumBreakdownField(reportA, "skills") ?? undefined;
-  const skillTokensB = sumBreakdownField(reportB, "skills") ?? undefined;
+  const skillTokensA = sumUndeclaredSkills(reportA) ?? undefined;
+  const skillTokensB = sumUndeclaredSkills(reportB) ?? undefined;
 
   const inventoryA = inventoryCounts(reportA);
   const inventoryB = inventoryCounts(reportB);
@@ -218,7 +219,10 @@ export function compare(reportA: ObserveReport, reportB: ObserveReport): Compari
 
     conversationTokensA,
     conversationTokensB,
-    conversationTokensDelta: conversationTokensB - conversationTokensA,
+    conversationTokensDelta:
+      conversationTokensA !== null && conversationTokensB !== null
+        ? conversationTokensB - conversationTokensA
+        : null,
 
     fixedOverheadA,
     fixedOverheadB,
@@ -243,10 +247,10 @@ export function compare(reportA: ObserveReport, reportB: ObserveReport): Compari
     externalCommandsB,
     externalCommandsDelta: externalCommandsB - externalCommandsA,
 
+    ...(skillTokensA !== undefined ? { skillTokensA } : {}),
+    ...(skillTokensB !== undefined ? { skillTokensB } : {}),
     ...(skillTokensA !== undefined && skillTokensB !== undefined
       ? {
-          skillTokensA,
-          skillTokensB,
           skillTokensDelta: skillTokensB - skillTokensA,
         }
       : {}),
@@ -257,8 +261,8 @@ export function compare(reportA: ObserveReport, reportB: ObserveReport): Compari
 
     // buildFailures*: intentionally absent — not derivable from the export.
 
-    projectRulesTokensA,
-    projectRulesTokensB,
+    ...(projectRulesTokensA !== undefined ? { projectRulesTokensA } : {}),
+    ...(projectRulesTokensB !== undefined ? { projectRulesTokensB } : {}),
     ...(projectRulesTokensA !== undefined && projectRulesTokensB !== undefined
       ? { projectRulesTokensDelta: projectRulesTokensB - projectRulesTokensA }
       : {}),
@@ -276,8 +280,8 @@ export function compare(reportA: ObserveReport, reportB: ObserveReport): Compari
   };
 
   // ── Comparison object ──────────────────────────────────────────────────────
-  const rootTaskA = reportA.tasks.find((t) => !t.isSubtask);
-  const rootTaskB = reportB.tasks.find((t) => !t.isSubtask);
+  const rootTaskA = rootTasks(reportA)[0];
+  const rootTaskB = rootTasks(reportB)[0];
 
   const result: Comparison = {
     id: `cmp-${reportA.sessionId}-${reportB.sessionId}`,

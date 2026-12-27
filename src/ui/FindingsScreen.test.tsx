@@ -79,6 +79,7 @@ describe("FindingsScreen baseline", () => {
 
   it("shows explicit empty states for rereads, retries, and interventions", () => {
     render(<FindingsScreen findings={loadBaselineFindings()} />);
+    expect(screen.getByText("No redundant re-reads detected.")).toBeTruthy();
     for (const kind of ["redundant-read", "retry-after-error", "human-intervention"]) {
       const card = document.querySelector(`[data-finding-kind="${kind}"]`);
       expect(card).not.toBeNull();
@@ -326,4 +327,15 @@ describe("regressions and architecture", () => {
     expect(screen.getByText(/MEASURED/)).toBeTruthy();
     expect(screen.getByText("Measured: 1,541 tokens")).toBeTruthy();
   });
+});
+
+it("keeps blocked detectors separate from positive outcomes", () => {
+  render(<FindingsScreen findings={[]} blockers={[
+    { taskId: "a", kind: "mcp-candidate", reason: "mcpCatalog" },
+    { taskId: "a", kind: "unused-tool", reason: "toolCatalog" },
+  ]} />);
+  expect(screen.getByText("No findings in completed checks.")).toBeTruthy();
+  expect(screen.getByText(/MCP catalog is missing or invalid/)).toBeTruthy();
+  expect(screen.getByText(/tool catalog is missing or invalid/)).toBeTruthy();
+  expect(screen.getAllByText(/Positive outcome/)).toHaveLength(5);
 });

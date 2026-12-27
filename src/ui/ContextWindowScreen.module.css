@@ -221,10 +221,12 @@
 }
 
 .barSegment {
+  position: relative;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 13px 14px;
+  padding: 13px 0;
   overflow: hidden;
   border-left: 2px solid var(--bg, #fff);
   flex-shrink: 0;
@@ -308,6 +310,19 @@
 .bar-solid-muted {
   background: var(--line, #eef0f2);
   color: var(--ink, #14181c);
+}
+
+.barSegmentName,
+.barSegmentValue {
+  padding-inline: 10px;
+}
+
+@container (max-width: 125px) {
+  .barSegmentName,
+  .barSegmentValue {
+    position: absolute;
+    clip-path: inset(50%);
+  }
 }
 
 .barSegmentName {
@@ -612,6 +627,6 @@
   }
 
   .barSegment {
-    padding: 8px 10px;
+    padding: 8px 0;
   }
 }

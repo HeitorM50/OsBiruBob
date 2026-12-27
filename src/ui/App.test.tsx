@@ -97,6 +97,11 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     expect(screen.getByTestId("assumed-badge").textContent).toBe("assumed");
     expect(screen.getByTestId("glossary")).toBeTruthy();
 
+    const used = screen.getByRole("list", { name: "Tools used from inventory" });
+    expect(within(used).getAllByRole("listitem").map(item => item.textContent)).toEqual([
+      "list_files", "read_file", "update_todo_list", "write_file", "execute_command",
+    ]);
+
     // Findings are rendered directly on Diagnose with shared labels
     expect(screen.getByText("Project rules missing")).toBeTruthy();
     expect(screen.getByText("Idle tools")).toBeTruthy();
@@ -439,6 +444,16 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     });
 
     expect(await screen.findByTestId("diagnosis-empty-state")).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Tools used from inventory" })).toBeTruthy();
+    expect(screen.getByText(/Project rules unavailable/)).toBeTruthy();
+    expect(screen.getByText(/Skill usage unavailable/)).toBeTruthy();
+    const idle = screen.getByText("Idle tools").closest("article")!;
+    expect(idle.textContent).toContain("Estimate unavailable");
+    expect(idle.textContent).not.toContain("ESTIMATE");
+    fireEvent.click(within(idle).getByRole("button", { name: /See fix/ }));
+    expect(screen.getAllByText(/Estimate unavailable/).length).toBeGreaterThan(1);
+    expect(screen.queryByRole("tab", { name: /^Skills/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "2 · Diagnose" }));
     expect(
       screen.getByRole("heading", { name: "Context window breakdown unavailable" })
     ).toBeTruthy();
@@ -446,6 +461,17 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
       screen.getByRole("button", { name: "2 · Diagnose" }).getAttribute("aria-current")
     ).toBe("step");
     expect(screen.queryByTestId("dropzone")).toBeNull();
+  });
+
+  it("does not claim successful checks without a root task", async () => {
+    const raw = JSON.parse(sampleExport) as { tasks: unknown[] };
+    raw.tasks = [];
+    render(<App readText={async () => JSON.stringify(raw)} />);
+    fireEvent.drop(screen.getByTestId("dropzone"), {
+      dataTransfer: { files: [exportFile("empty.json")] },
+    });
+    expect(await screen.findByText("No root task available")).toBeTruthy();
+    expect(screen.queryByText(/Positive outcome/)).toBeNull();
   });
 
   it("turns read errors into a safe message", async () => {
@@ -612,6 +638,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
           parentId?: string | null;
           costs: {
             contextWindowBreakdown: {
+              loadedSkills?: string[];
               total: number;
               reportedTotal: number;
               breakdown: Record<string, number>;
@@ -624,6 +651,10 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     const secondTask = JSON.parse(JSON.stringify(parsed.tasks[0])) as (typeof parsed.tasks)[0];
     secondTask.task.id = "second-root-task";
     secondTask.task.parentId = null;
+    const user = (secondTask.messages as { data: { role: string; availableTools?: string[] } }[])
+      .find(m => m.data.role === "user")!;
+    user.data.availableTools = ["read_file"];
+    delete secondTask.task.costs.contextWindowBreakdown.loadedSkills;
     secondTask.task.costs.contextWindowBreakdown.total = 5000;
     secondTask.task.costs.contextWindowBreakdown.reportedTotal = 8000;
     parsed.tasks.push(secondTask);
@@ -639,6 +670,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     expect(selector.options[0].textContent).toContain("Task 1 of 2");
     expect(selector.options[1].textContent).toContain("Task 2 of 2");
     expect(screen.getByTestId("fixed-overhead").textContent).toBe("10,439 tokens");
+    expect(screen.getByRole("list", { name: "Tools used from inventory" }).children).toHaveLength(5);
 
     fireEvent.change(selector, { target: { value: "1" } });
     expect(screen.getByTestId("fixed-overhead").textContent).toBe("5,000 tokens");
@@ -648,8 +680,81 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
       })
     ).toBeTruthy();
 
+    expect(screen.getByRole("list", { name: "Tools used from inventory" }).textContent).toBe("read_file");
+    const blocked = screen.getByText("Skill usage unavailable — loadedSkills was not exported.").closest("article")!;
+    expect(blocked.textContent).not.toContain("Positive outcome");
+    expect(blocked.querySelector("button")).toBeNull();
+    expect(screen.getByTestId("breakdown-tokens-skills").textContent).toBe("1,541 tokens");
+    expect(screen.queryByText("Undeclared skill overhead")).toBeNull();
+    expect(screen.getByText(/1 unavailable/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "3 · Fix" }));
+    expect(screen.getByText(/Task 2.*Skill usage unavailable/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /^Skills/ }));
+    fireEvent.click(screen.getAllByRole("button", { name: /View finding/ })[0]);
+    expect((screen.getByTestId("task-selector") as HTMLSelectElement).value).toBe("0");
+    expect(screen.queryByText(/Skill usage unavailable/)).toBeNull();
+    expect(screen.getByRole("list", { name: "Tools used from inventory" }).children).toHaveLength(5);
+
     // Check plural "2 tasks" in the Load summary card
     fireEvent.click(screen.getByRole("button", { name: "1 · Load" }));
     expect(screen.getByText(/2 tasks ·/)).toBeTruthy();
+  });
+});
+
+describe("tools used from the selected inventory", () => {
+  async function loadInventory(names: string[] | undefined, calls?: string[]) {
+    const raw = JSON.parse(sampleExport) as {
+      tasks: { messages: { data: {
+        role: string;
+        availableTools?: string[];
+        toolCalls?: { name: string }[];
+        toolUsage?: { signature: { isError: boolean } };
+      } }[] }[];
+    };
+    const messages = raw.tasks[0].messages;
+    messages.find(m => m.data.role === "user")!.data.availableTools = names;
+    if (calls) {
+      let i = 0;
+      for (const { data } of messages) {
+        if (data.role === "assistant") {
+          for (const call of data.toolCalls ?? []) call.name = calls[i++] ?? "outside_inventory";
+        }
+        if (data.toolUsage) data.toolUsage.signature.isError = true;
+      }
+    }
+    render(<App readText={async () => JSON.stringify(raw)} />);
+    fireEvent.drop(screen.getByTestId("dropzone"), {
+      dataTransfer: { files: [exportFile("inventory.json")] },
+    });
+    await screen.findByTestId("diagnose-screen");
+  }
+
+  it("lists first calls, including failures and unknown tools, without idle candidates", async () => {
+    const unsafe = ["private/path", "<b>markup</b>", "x".repeat(65)];
+    await loadInventory([...unsafe, "new.tool", "other+tool"], [
+      "new.tool", "other+tool", "new.tool", ...unsafe,
+    ]);
+    const list = screen.getByRole("list", { name: "Tools used from inventory" });
+    expect(within(list).getAllByRole("listitem").map(item => item.textContent)).toEqual([
+      "new.tool", "other+tool", "[REDACTED]", "[REDACTED]", "[REDACTED]",
+    ]);
+    expect(screen.getByRole("heading", { name: /Tools used from inventory.*5/ })).toBeTruthy();
+    expect(document.querySelector('[data-finding-id^="unused-tool"]')).toBeNull();
+    for (const name of [...unsafe, "outside_inventory"]) {
+      expect(document.body.textContent).not.toContain(name);
+    }
+  });
+
+  it("separates a missing inventory from a positive result", async () => {
+    await loadInventory(undefined);
+    expect(screen.getByText("Tool inventory unavailable")).toBeTruthy();
+    expect(screen.getByText(/Idle tools unavailable/)).toBeTruthy();
+    expect(screen.queryByText(/No tools from this inventory/)).toBeNull();
+  });
+
+  it.each([{ names: [] }, { names: ["uncalled"] }])("reports known empty use (case %#)", async ({ names }) => {
+    await loadInventory(names);
+    expect(screen.getByText("No tools from this inventory were called")).toBeTruthy();
+    expect(screen.queryByText("Tool inventory unavailable")).toBeNull();
   });
 });

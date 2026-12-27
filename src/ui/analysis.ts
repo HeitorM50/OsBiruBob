@@ -1,4 +1,4 @@
-import type { DiagnoseResult, ObserveReport } from "../domain/types";
+import type { FullDiagnosis, ObserveReport } from "../domain/types";
 import { diagnoseWithCatalogs } from "../diagnose";
 import { observe } from "../observe";
 import { parseSession } from "../parser";
@@ -9,7 +9,7 @@ export interface AnalyzedExport {
   fileName: string;
   source: AnalysisSource;
   report: ObserveReport;
-  diagnosis: DiagnoseResult;
+  diagnosis: FullDiagnosis;
 }
 
 export type AnalysisErrorCode =

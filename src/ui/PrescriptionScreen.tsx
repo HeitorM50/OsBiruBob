@@ -16,10 +16,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   Finding,
+  DiagnosticBlocker,
   PrescribedToolSummary,
   Prescription,
 } from "../domain/types";
-import { findingKindLabel } from "./finding-labels";
+import { blockerMessage, findingKindLabel } from "./finding-labels";
 import { formatInteger, formatTokens } from "./format";
 import { InlineSensitiveReveal, isSensitiveEvidence } from "./SensitiveReveal";
 import styles from "./PrescriptionScreen.module.css";
@@ -29,6 +30,8 @@ import styles from "./PrescriptionScreen.module.css";
 // ---------------------------------------------------------------------------
 
 export interface PrescriptionScreenProps {
+  blockers?: readonly DiagnosticBlocker[];
+  rootTaskIds?: readonly string[];
   /** All prescriptions produced by prescribe*() functions. */
   prescriptions: Prescription[];
   /** All findings produced by diagnose(). */
@@ -652,8 +655,8 @@ function ToolsTab({
             )}
 
             <ul className={styles.toolList}>
-              {g.tools.map((t) => (
-                <li key={t.name} className={styles.toolItem}>
+              {g.tools.map((t, index) => (
+                <li key={index} className={styles.toolItem}>
                   <code className={styles.toolName}>{t.name}</code>
                   {t.purpose && (
                     <span className={styles.toolPurpose}> — {t.purpose}</span>
@@ -880,6 +883,8 @@ function McpsTab({
 // ---------------------------------------------------------------------------
 
 export function PrescriptionScreen({
+  blockers = [],
+  rootTaskIds = [],
   prescriptions,
   findings,
   existingAgentsMd,
@@ -1048,6 +1053,15 @@ export function PrescriptionScreen({
           the finding that produced it.
         </p>
       </header>
+
+      {rootTaskIds.map((taskId, index) => {
+        const blocker = blockers.find(item => item.taskId === taskId && item.kind === "skill-overhead");
+        return blocker && (
+          <p key={taskId} className={styles.lead}>
+            Task {index + 1} · {blockerMessage(blocker)}
+          </p>
+        );
+      })}
 
       {visibleTabs.length === 0 ? (
         <div className={styles.emptyState}>

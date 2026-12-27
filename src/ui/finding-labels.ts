@@ -5,7 +5,7 @@
  * Compare screens so terminology never drifts between screens.
  */
 
-import type { Finding, FindingKind, Prescription } from "../domain/types";
+import type { DiagnosticBlocker, Finding, FindingKind, Prescription } from "../domain/types";
 
 export const CORE_FINDING_KINDS: readonly FindingKind[] = [
   "project-rules-absent",
@@ -95,4 +95,21 @@ export function findTargetPrescription(
   }
 
   return candidates.find((p) => matchesHint(finding, p)) ?? candidates[0];
+}
+
+export function blockerMessage(blocker: DiagnosticBlocker): string {
+  switch (blocker.reason) {
+    case "context":
+      return blocker.kind === "skill-overhead"
+        ? "Skill usage unavailable — context breakdown was not exported."
+        : "Project rules unavailable — context breakdown was not exported.";
+    case "loadedSkills":
+      return "Skill usage unavailable — loadedSkills was not exported.";
+    case "toolInventory":
+      return "Idle tools unavailable — tool inventory was not exported.";
+    case "toolCatalog":
+      return "Idle tools unavailable — tool catalog is missing or invalid.";
+    case "mcpCatalog":
+      return "MCP candidates unavailable — MCP catalog is missing or invalid.";
+  }
 }

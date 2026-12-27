@@ -949,3 +949,44 @@ describe("toPublicReport — redaction", () => {
     }
   });
 });
+
+it.each([null, 0])("retains inventory counts when definition cost is %s", (cost) => {
+  const session = loadSession("fixtures/sample-export.json");
+  const costs = session.tasks[0].task.costs;
+  if (cost === null) delete costs.contextWindowBreakdown;
+  else costs.contextWindowBreakdown!.breakdown.toolDefinitions = cost;
+  const { toolInventory } = observe(session).tasks[0];
+  expect(toolInventory?.toolDefinitionTokens).toBe(cost);
+  expect(toolInventory?.estimatedTokensPerTool).toBe(cost);
+  expect(toolInventory?.used).toHaveLength(5);
+  expect(toolInventory?.idle).toHaveLength(18);
+});
+
+it("preserves first-call order across duplicate and failed calls", () => {
+  const session = loadSession("fixtures/sample-export.json");
+  for (const { data } of session.tasks[0].messages) {
+    if (data.role === "tool") data.toolUsage.signature.isError = true;
+  }
+  const task = observe(session).tasks[0];
+  expect(task.toolCalls.some(call => call.isError)).toBe(true);
+  expect(task.toolInventory?.used).toEqual([
+    "list_files", "read_file", "update_todo_list", "write_file", "execute_command",
+  ]);
+});
+
+it("redacts unsafe tool names in public inventories and out-of-inventory anomalies", () => {
+  const session = loadSession("fixtures/sample-export.json");
+  for (const { data } of session.tasks[0].messages) {
+    if (data.role === "user") data.availableTools = ["unsafe/used", "unsafe/idle"];
+    if (data.role === "assistant") {
+      for (const call of data.toolCalls ?? []) {
+        call.name = call.name === "read_file" ? "unsafe/used" : "unsafe/outside";
+      }
+    }
+  }
+  const report = observe(session);
+  expect(report.tasks[0].toolInventory?.used).toEqual(["unsafe/used"]);
+  const pub = toPublicReport(report);
+  expect(pub.tasks[0].toolInventory?.used).toEqual(["[REDACTED]"]);
+  expect(JSON.stringify(pub).includes("unsafe/")).toBe(false);
+});

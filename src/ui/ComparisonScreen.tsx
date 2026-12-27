@@ -1,5 +1,6 @@
 import React from "react";
 import type { Comparison, ObserveReport } from "../domain/types";
+import { sumFixedOverhead } from "../compare";
 import { findingKindLabel } from "./finding-labels";
 import {
   formatCurrency,
@@ -32,19 +33,6 @@ export interface ComparisonScreenProps {
   roundA: ObserveReport;
   onAddRoundB: () => void;
   onViewPrescriptions: () => void;
-}
-
-function rootTasks(report: ObserveReport): ObserveReport["tasks"] {
-  return report.tasks.filter((task) => !task.isSubtask);
-}
-
-function roundAFixedOverhead(report: ObserveReport): number | null {
-  const withContext = rootTasks(report).filter((task) => task.context !== null);
-  if (withContext.length === 0) return null;
-  return withContext.reduce(
-    (total, task) => total + task.context!.fixedOverhead,
-    0
-  );
 }
 
 function formatValue(value: number, kind: ValueKind): string {
@@ -409,7 +397,7 @@ function MissingRoundB({
   onAddRoundB,
   onViewPrescriptions,
 }: Omit<ComparisonScreenProps, "comparison">): React.JSX.Element {
-  const overheadA = roundAFixedOverhead(roundA);
+  const overheadA = sumFixedOverhead(roundA);
   return (
     <section className={styles.missingCard}>
       <div className={styles.missingContent}>
@@ -508,11 +496,9 @@ export function ComparisonScreen({
             ? "Automatically verified by Hindsight (root task counts, permissions)."
             : comparison.invalidReason ?? "The protocol differs between the rounds."}
         </span>
-        {comparison.valid && (
-           <span style={{ display: "block", marginTop: "4px", fontSize: "0.875rem" }}>
-             <strong>Requires manual verification:</strong> Identical prompt, same codebase/commit, and same builder (not verifiable in export).
-           </span>
-        )}
+        <span style={{ display: "block", marginTop: "4px", fontSize: "0.875rem" }}>
+          <strong>Requires manual verification:</strong> Identical prompt, same codebase/commit, and same builder (not verifiable in export).
+        </span>
       </section>
 
       <section className={styles.summaryCards} aria-label="Comparison highlights">
@@ -534,7 +520,11 @@ export function ComparisonScreen({
                   ? delta.text
                   : delta.text.split(" · ").slice(1).join(" · ")}
               </b>
-              <small><Value value={row.valueA} kind={row.kind} display={row.displayA} /> → <Value value={row.valueB} kind={row.kind} display={row.displayB} /></small>
+              <small>
+                <Value value={row.valueA} kind={row.kind} display={row.displayA} />
+                {row.delta == null ? " · " : " → "}
+                <Value value={row.valueB} kind={row.kind} display={row.displayB} />
+              </small>
             </article>
           );
         })}
@@ -543,7 +533,7 @@ export function ComparisonScreen({
       <section className={styles.tableCard}>
         <div className={styles.tableHeader}>
           <h2>Calculated by Hindsight</h2>
-          <p>Derived from the export, field by field. Auditable.</p>
+          <p>Undeclared skill overhead requires an explicitly empty loadedSkills list on every root task in that round.</p>
         </div>
         <MetricTable rows={rows} label="Metrics calculated by Hindsight" />
       </section>

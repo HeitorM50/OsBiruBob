@@ -68,7 +68,7 @@
 
 .toolbarStat {
   font-size: 12px;
-  color: var(--ink3, #7b838c);
+  color: var(--ink2, #4a525b);
 }
 
 .toolbarDivider {
@@ -235,7 +235,7 @@
 
 .estimateHint {
   font-size: 13px;
-  color: var(--ink3, #7b838c);
+  color: var(--ink2, #4a525b);
 }
 
 .estimateWord {
@@ -467,6 +467,7 @@
 /* ── Zero-result detector cards ──────────────────────────────────── */
 
 .zeroSectionTitle {
+  scroll-margin-top: 160px;
   margin: 32px 0 14px;
   font-size: 14px;
   font-weight: 600;
@@ -563,14 +564,34 @@
     padding: 28px 16px 40px;
   }
 
+  .group {
+    scroll-margin-top: 160px;
+  }
+
+  .findingHeaderBar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .findingActions {
+    padding: 0 18px 16px;
+    align-self: flex-end;
+  }
+
   .findingHeader {
     flex-wrap: wrap;
+    overflow-wrap: anywhere;
   }
 
   .badges {
     width: 100%;
     justify-content: flex-start;
     padding-left: 30px;
+  }
+
+  .badgeEstimate, .badge {
+    white-space: normal;
   }
 
   .findingDetail {

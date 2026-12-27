@@ -9,6 +9,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import type {
   ConfidenceLevel,
+  DiagnosticBlocker,
   Finding,
   FindingEvidence,
   FindingKind,
@@ -16,10 +17,12 @@ import type {
 } from "../domain/types";
 import {
   CORE_FINDING_KINDS,
+  blockerMessage,
   findTargetPrescription,
   findingGroupLabel,
   findingKindLabel,
 } from "./finding-labels";
+import { displayToolName } from "../domain/identifier";
 import { formatEstimatedCost, formatInteger, formatTokens } from "./format";
 import {
   SensitiveRevealControl,
@@ -31,9 +34,9 @@ import styles from "./FindingsScreen.module.css";
 
 const ZERO_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "redundant-read":
-    "Every path appears exactly once across the tool calls. The agent did not re-read any file.",
+    "No redundant re-reads detected.",
   "retry-after-error":
-    "No isError: true was reported. There was no retry after a failure.",
+    "No retries after a reported failure detected.",
   "human-intervention":
     "No human intervention after the initial prompt was reported.",
 };
@@ -142,7 +145,7 @@ function sourceExcerpt(evidence: FindingEvidence, fallback?: string): string {
     return `"${evidence.breakdownField}": ${evidence.breakdownValue ?? "?"}`;
   }
   if (evidence.unusedTools !== undefined && evidence.unusedTools.length > 0) {
-    return evidence.unusedTools.join("\n");
+    return evidence.unusedTools.map(displayToolName).join("\n");
   }
   if (
     evidence.externalCommands !== undefined &&
@@ -281,8 +284,10 @@ function FindingRow({
     hasImpact &&
     finding.costImpact === undefined &&
     isFindingTokenImpactMeasured(finding);
+  const unavailableEstimate =
+    finding.kind === "unused-tool" && finding.metric.tokenImpactEstimate === null;
   const isEstimate =
-    !measured &&
+    !unavailableEstimate && !measured &&
     (hasImpact ||
       finding.tokenImpactIsEstimate === true ||
       basis !== undefined);
@@ -315,6 +320,9 @@ function FindingRow({
                   ? "[REDACTED]"
                   : finding.description}
               </span>
+            )}
+            {unavailableEstimate && (
+              <span className={styles.estimateHint}>{basis}</span>
             )}
             {hasImpact && (
               <span className={styles.estimateHint}>
@@ -417,6 +425,7 @@ function ZeroDetectorCard({ kind }: { kind: FindingKind }): React.JSX.Element {
 
 export interface FindingsScreenProps {
   findings: readonly Finding[];
+  blockers?: readonly DiagnosticBlocker[];
   /** Prescriptions used to render "See fix →" links on each finding. */
   prescriptions?: readonly Prescription[];
   /** Called when the user clicks "See fix →" on a finding. */
@@ -429,6 +438,7 @@ export interface FindingsScreenProps {
 
 export function FindingsScreen({
   findings,
+  blockers = [],
   prescriptions = [],
   onNavigateToPrescription,
   focusedFindingId = null,
@@ -459,7 +469,7 @@ export function FindingsScreen({
     [findings]
   );
   const zeroKinds = CORE_FINDING_KINDS.filter(
-    (kind) => !representedKinds.has(kind)
+    (kind) => !representedKinds.has(kind) && !blockers.some((item) => item.kind === kind)
   );
 
   function updateSet(
@@ -484,13 +494,14 @@ export function FindingsScreen({
     });
   }
 
+  const emptyHeading = blockers.length > 0 ? "No findings in completed checks." : "No findings.";
   const content = (
     <>
       {embedded ? (
         <header className={styles.embeddedHeader}>
           <h2 className={styles.embeddedTitle}>
             {findings.length === 0
-              ? "No findings."
+              ? emptyHeading
               : `${findings.length} ${findings.length === 1 ? "finding" : "findings"}`}
           </h2>
         </header>
@@ -501,7 +512,7 @@ export function FindingsScreen({
           </p>
           <h1 className={styles.headerTitle}>
             {findings.length === 0
-              ? "No findings."
+              ? emptyHeading
               : `${findings.length} ${findings.length === 1 ? "finding" : "findings"}, each traceable to a field in the export.`}
           </h1>
           <p className={styles.headerDesc}>
@@ -513,7 +524,8 @@ export function FindingsScreen({
 
       <div className={styles.toolbar}>
         <span className={styles.toolbarStat}>
-          {findings.length} fired · {zeroKinds.length} at zero
+          {groups.length} {groups.length === 1 ? "type" : "types"} with findings
+          {" · "}{zeroKinds.length} at zero · {blockers.length} unavailable
         </span>
         <span className={styles.toolbarDivider} aria-hidden="true" />
         <span className={styles.toolbarNote}>
@@ -529,13 +541,14 @@ export function FindingsScreen({
               {findingKindLabel(group.kind)} ({group.findings.length})
             </a>
           ))}
+          {blockers.length > 0 && <a href="#unavailable-title">Unavailable checks</a>}
           {zeroKinds.length > 0 && (
             <a href="#finding-zero-groups">Detectors at zero</a>
           )}
         </nav>
       )}
 
-      {findings.length === 0 && (
+      {findings.length === 0 && blockers.length === 0 && (
         <section className={styles.emptyState} aria-label="Overall empty state">
           <p className={styles.emptyStateText}>No findings to display.</p>
           <p className={styles.emptyStateHint}>
@@ -590,6 +603,19 @@ export function FindingsScreen({
           })}
         </section>
       ))}
+
+      {blockers.length > 0 && (
+        <section aria-labelledby="unavailable-title">
+          <h2 id="unavailable-title" className={styles.zeroSectionTitle}>Unavailable checks</h2>
+          <div className={styles.zeroGrid}>
+            {blockers.map((item) => (
+              <article key={item.kind} className={styles.zeroCard} data-finding-kind={item.kind}>
+                <p className={styles.zeroDetail}>{blockerMessage(item)}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       {zeroKinds.length > 0 && (
         <section id="finding-zero-groups" aria-labelledby="zero-groups-title">

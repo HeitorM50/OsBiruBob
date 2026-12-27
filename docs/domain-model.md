@@ -97,7 +97,7 @@ interface TaskMeta {
 interface TaskCosts {
   cost:                   number;
   contextTokens:          number;
-  contextWindowBreakdown: ContextBreakdown;
+  contextWindowBreakdown?: ContextBreakdown;
 }
 ```
 
@@ -240,7 +240,7 @@ interface MessageMeta {
 ## Modelo 4 — `ContextBreakdown`
 
 Decomposição da janela de contexto por origem. É o achado central do Hindsight.
-Presente em `TaskCosts.contextWindowBreakdown`.
+Opcional em `TaskCosts.contextWindowBreakdown`.
 
 ```typescript
 interface ContextBreakdown {
@@ -371,7 +371,7 @@ interface TaskReport {
   context:            ContextSummary | null;
   turns:              TurnMetrics[];
   toolCalls:          ToolCallRecord[];
-  toolInventory:      ToolInventory;
+  toolInventory:      ToolInventory | null;
   externalCommands:   ExternalCommandRecord[];
   humanInterventions: HumanIntervention[];
   approval:           ApprovalSummary | null;
@@ -402,13 +402,18 @@ interface ContextSummary {
   breakdownPct:       Record<keyof BreakdownDetail, number>;
   breakdownSumDelta:      number;
   breakdownSumConsistent: boolean;
-  loadedSkills:       string[];
+  loadedSkills:       string[] | null;
 
   maxContextWindow: number | null;
   pressure:         number | null;
 }
 ```
 
+- `loadedSkills` é nulo quando a lista foi omitida. Registrar apenas
+  `tasks[<taskId>].context.loadedSkills` ou, sem contexto, apenas o caminho pai.
+  O custo medido em `breakdown.skills` independe da lista. Apenas uma lista
+  explicitamente vazia com custo positivo justifica desativar Skills. A ociosidade
+  do grupo de ferramentas `skill` é uma evidência independente.
 - `fixedOverhead` = `contextWindowBreakdown.total`.
 - `conversationTokens` = `max(reportedTotal − fixedOverhead, 0)`.
 - `reportedTotalInconsistent` sinaliza `reportedTotal < fixedOverhead` sem atribuir
@@ -489,18 +494,25 @@ interface ToolInventory {
   available: string[];
   used:      string[];
   idle:      string[];
-  idleRatio: number;
+  idleRatio: number | null;
 
-  toolDefinitionTokens:   number;
+  toolDefinitionTokens:   number | null;
   estimatedTokensPerTool: number | null;
 }
 ```
 
-- `available` vem de `availableTools[]` na primeira mensagem `user`; `used` vem de
-  `toolCalls[].name`; `idle` é a diferença.
+- `available` vem de `availableTools[]` na primeira mensagem `user`. Sem o
+  campo, o inventário é nulo. A lista vazia explícita indica inventário conhecido.
+  `used` contém nomes distintos do inventário na ordem da primeira chamada,
+  incluindo tentativas com erro. Fora do inventário, registrar anomalia.
+  `idle` é a diferença. Diagnose exibe a lista da raiz selecionada, substituindo
+  identificadores inseguros por `[REDACTED]` sem alterar o total.
 - **`estimatedTokensPerTool` é estimativa, não medição** (I-6): o export só expõe
   `toolDefinitions` agregado. Fórmula: `toolDefinitionTokens / available.length`.
-  `null` quando `available` estiver vazio.
+  `null` quando `available` estiver vazio ou faltar o custo de definições.
+  Sem breakdown, o custo é nulo. Manter a classificação de grupos ociosos,
+  omitir economias de grupo e modo e explicar a falta de estimativa. Custo zero
+  medido permite estimativa zero quando há grupo configurável.
 
 ### `ExternalCommandRecord`
 
@@ -688,10 +700,34 @@ interface DiagnoseResult {
   findings: Finding[];
   unavailableMetrics: string[];
 }
+
+type DiagnosticBlocker = { taskId: string } & (
+  | { kind: "skill-overhead"; reason: "context" | "loadedSkills" }
+  | { kind: "project-rules-absent"; reason: "context" }
+  | { kind: "unused-tool"; reason: "toolInventory" | "toolCatalog" }
+  | { kind: "mcp-candidate"; reason: "mcpCatalog" }
+);
+
+interface FullDiagnosis extends DiagnoseResult {
+  blockers: DiagnosticBlocker[];
+}
 ```
 
 ### Notas
 
+- Em `redundant-read`, cada achado cobre um segmento de turnos distintos da
+  mesma raiz, ferramenta, caminho normalizado e recursividade. Entre leituras
+  consecutivas, qualquer `execute_command` pode alterar qualquer alvo, inclusive
+  se falhar ou não tiver resultado. Incluir os turnos das duas leituras por causa
+  do paralelismo. Não interpretar o comando. Aceita-se perder repetições após
+  comandos inofensivos para evitar sugerir o uso de conteúdo desatualizado.
+  Escritas conhecidas afetam o arquivo ou a listagem correspondente (filhos
+  diretos ou descendentes em modo recursivo). Reiniciar na leitura atual e
+  estimar 500 tokens por turno extra apenas dentro do segmento.
+- Cada impedimento identifica a raiz (`taskId`), detector (`kind`) e motivo
+  (`reason`). Faltam contexto para regras ou Skills, lista para Skills,
+  inventário ou catálogo para ociosidade, ou catálogo para MCP. A falta local
+  tem prioridade. O impedimento não é um achado nem gera prescrição.
 - `evidence` é obrigatório. Um `Finding` sem evidência não é auditável e não deve
   ser persistido.
 - **`evidence.redactable` é obrigatório.** `true` quando a evidência carrega conteúdo
@@ -779,7 +815,7 @@ inferência, e nenhuma prescrição é gerada por modelo de linguagem
 |---|---|---|---|
 | `project-rules-absent` | `agents-md-file` | `breakdown.projectRules === 0` | alta |
 | `human-intervention` | `agents-md-section` | `HumanIntervention.content` | alta |
-| `redundant-read` | `agents-md-section` | mesmo `path` em turnos distintos | alta |
+| `redundant-read` | `agents-md-section` | mesmo alvo em turnos distintos sem indício de alteração | alta |
 | `retry-after-error` | `agents-md-section` | `isError` seguido da mesma ferramenta | alta |
 | `unused-tool` | `disable-tool`, `custom-mode` | `ToolInventory.idle` | alta |
 | `skill-overhead` | `disable-skill` | `skills > 0` com `loadedSkills: []` | alta |
@@ -825,13 +861,13 @@ interface ComparisonMetrics {
   contextTokensB:     number;
   contextTokensDelta: number;
 
-  conversationTokensA:     number;
-  conversationTokensB:     number;
-  conversationTokensDelta: number;
+  conversationTokensA:     number | null;
+  conversationTokensB:     number | null;
+  conversationTokensDelta: number | null;
 
-  fixedOverheadA:     number;
-  fixedOverheadB:     number;
-  fixedOverheadDelta: number;
+  fixedOverheadA:     number | null;
+  fixedOverheadB:     number | null;
+  fixedOverheadDelta: number | null;
 
   assistantTurnsA:     number;
   assistantTurnsB:     number;
@@ -880,13 +916,20 @@ interface ComparisonMetrics {
 
 ### Notas
 
-- A `Comparison` só é `valid: true` se as regras do
-  [`benchmark/METRICS.md`](../benchmark/METRICS.md) forem respeitadas:
-  prompt idêntico, mesmo commit, mesma pessoa, mesma configuração de auto-approve.
+- A validação automática exige a mesma quantidade de raízes e conjuntos de
+  permissões iguais no último resumo disponível de cada rodada. Sem resumo,
+  a verificação é impossível e `valid` fica falso. Duas listas vazias explícitas
+  são comparáveis. A diferença de quantidade tem prioridade. Conferir manualmente
+  prompt, commit e pessoa conforme o [protocolo](../benchmark/METRICS.md).
+- Conversa, overhead fixo e regras exigem pelo menos uma raiz e cobertura
+  completa da rodada. Sem base, usar nulo para conversa e overhead e omitir
+  regras. Calcular B menos A apenas com os dois lados medidos.
 - `costDelta` e `contextTokensDelta` negativos indicam melhora. Positivos indicam
   regressão. A UI deve comunicar o sinal de forma inequívoca.
 - **Subtasks estão excluídas** de todas as métricas. (I-5)
 - Deltas sobre valores financeiros mantêm precisão exata. (I-3)
+- `skillTokens*` soma apenas rodadas em que todas as raízes têm lista
+  explicitamente vazia. Omitir o lado inelegível e seu delta, preservando o outro.
 - `conversationTokens*`, inventário, Skills, regras de projeto, erros e comandos
   externos são calculados apenas a partir das tasks raiz. Inventário fica ausente
   se `availableTools[]` não estiver disponível em qualquer uma das rodadas.

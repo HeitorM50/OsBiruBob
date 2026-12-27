@@ -159,14 +159,18 @@ export function detectUnusedTools(
     // disableable Bob groups, because IBM Bob disables tools by group and
     // per-tool definition sizes are not individually measured in the export.
     const tokenImpact =
-      inv.estimatedTokensPerTool !== null && disableableBobToolCount > 0
+      inv.toolDefinitionTokens !== null &&
+      inv.estimatedTokensPerTool !== null &&
+      disableableBobToolCount > 0
         ? disableableBobToolCount * inv.estimatedTokensPerTool
         : null;
 
     const estimationBasis =
       tokenImpact !== null
         ? `Proportional estimate over disableable Bob tool groups: (${disableableBobToolCount}/${inv.available.length} tools in fully-idle, non-essential Bob groups) * breakdown.toolDefinitions (${inv.toolDefinitionTokens} tokens). Bob configures tools by group, not individually, and individual tool definition sizes are not measured.`
-        : "No disableable Bob tool group was identified in the catalogue; Bob configures tools by group and individual tool definition sizes are not measured.";
+        : disableableBobToolCount === 0
+          ? "Estimate unavailable — no configurable Bob tool group was identified for these idle tools."
+          : "Estimate unavailable — the export lacks the cost of tool definitions.";
 
     const metricsPayload = {
       idleRatio,
@@ -191,10 +195,10 @@ export function detectUnusedTools(
       detectedAt: report.exportedAt,
       confidence: "high",
       prescriptionHint: "disable-tool",
-      description:
-        "Some available Bob tool groups were unused in this task. Potential token savings " +
-        "are estimates by Bob group because individual per-tool costs are not measured.",
-      tokenImpact: tokenImpact !== null ? tokenImpact : undefined,
+      description: disableableBobToolCount === 0
+        ? "Some unused tools do not map to a configurable Bob group."
+        : "Some available Bob tool groups were unused in this task.",
+      ...(tokenImpact === null ? {} : { tokenImpact }),
       estimationBasis,
       metric: metricsPayload,
       evidence: {

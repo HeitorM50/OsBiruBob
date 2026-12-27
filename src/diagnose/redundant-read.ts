@@ -9,14 +9,7 @@ const ESTIMATED_TOKENS_PER_REDUNDANT_READ = 500;
 const TOKEN_IMPACT_ESTIMATE_BASIS =
   "500 tokens per redundant read turn (heuristic)";
 
-/**
- * Tools known to create or modify files in the workspace.
- *
- * Limitation: `execute_command` is intentionally excluded because arbitrary
- * shell commands cannot be reliably mapped to affected file paths (e.g. `rm`,
- * `sed -i`, code generators, or build scripts). A file modified solely via
- * `execute_command` between two reads will therefore still be flagged.
- */
+/** Writes with a known target. Commands are handled separately below. */
 const FILE_MUTATING_TOOLS: ReadonlySet<string> = new Set([
   "write_file",
   "write_to_file",
@@ -124,6 +117,13 @@ function findRedundantTurnSegments(
   const writeTurns: number[] = [];
 
   for (const call of task.toolCalls) {
+    // A command may change any target, even before failing or losing its
+    // result. Accept missed repeats after harmless commands to avoid advising
+    // reuse of stale data. Never interpret shell text or assume parallel order.
+    if (call.name === "execute_command") {
+      writeTurns.push(call.turnIndex);
+      continue;
+    }
     if (!FILE_MUTATING_TOOLS.has(call.name)) {
       continue;
     }
@@ -181,7 +181,7 @@ function firstTurnOf(group: ReadGroup): number {
 
 /**
  * Detector de releitura redundante — o mesmo arquivo ou diretório lido em
- * turnos diferentes sem modificação no intervalo.
+ * turnos diferentes sem indício de alteração no intervalo.
  *
  * Regras:
  * - Considera apenas read_file e list_files
@@ -345,8 +345,8 @@ function createFinding(
 
   const description =
     group.tool === "list_files"
-      ? `A directory was listed redundantly across ${turnIndices.length} distinct turns (${turnIndices.join(", ")}) with no modification in between.`
-      : `A file was read redundantly across ${turnIndices.length} distinct turns (${turnIndices.join(", ")}) with no modification in between.`;
+      ? `A directory was listed redundantly across ${turnIndices.length} distinct turns (${turnIndices.join(", ")}) with no observed write or command that could have changed it.`
+      : `A file was read redundantly across ${turnIndices.length} distinct turns (${turnIndices.join(", ")}) with no observed write or command that could have changed it.`;
 
   return {
     id: `redundant-read:${report.sessionId}:${task.taskId}:file-${fileOrdinal}:turn-${firstTurn}`,

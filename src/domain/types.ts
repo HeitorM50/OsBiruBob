@@ -50,7 +50,7 @@ export interface TaskCosts {
   cost: number;
   /** Context token count at task end — accumulated, not per-turn (I-2). */
   contextTokens: number;
-  contextWindowBreakdown: ContextBreakdown;
+  contextWindowBreakdown?: ContextBreakdown;
 }
 
 export interface TaskEnv {
@@ -274,7 +274,8 @@ export interface ContextSummary {
   breakdownPct: Record<keyof BreakdownDetail, number> & Record<string, number>;
   breakdownSumDelta: number;
   breakdownSumConsistent: boolean;
-  loadedSkills: string[];
+  /** null means Bob omitted the list, [] means explicitly empty. */
+  loadedSkills: string[] | null;
 
   maxContextWindow: number | null;
   pressure: number | null;
@@ -385,8 +386,8 @@ export interface ToolInventory {
   idle: string[];
   /** null when available is empty (no tools to compute a ratio). */
   idleRatio: number | null;
-  toolDefinitionTokens: number;
-  /** null when available is empty — labelled (estimate) in presentation. */
+  toolDefinitionTokens: number | null;
+  /** null when cost is absent or available is empty — labelled (estimate) in presentation. */
   estimatedTokensPerTool: number | null;
 }
 
@@ -547,6 +548,17 @@ export interface DiagnoseResult {
   unavailableMetrics: string[];
 }
 
+export type DiagnosticBlocker = { taskId: string } & (
+  | { kind: "skill-overhead"; reason: "context" | "loadedSkills" }
+  | { kind: "project-rules-absent"; reason: "context" }
+  | { kind: "unused-tool"; reason: "toolInventory" | "toolCatalog" }
+  | { kind: "mcp-candidate"; reason: "mcpCatalog" }
+);
+
+export interface FullDiagnosis extends DiagnoseResult {
+  blockers: DiagnosticBlocker[];
+}
+
 // ---------------------------------------------------------------------------
 // Model 7 — Prescription
 // ---------------------------------------------------------------------------
@@ -629,9 +641,9 @@ export interface ComparisonMetrics {
   contextTokensB: number;
   contextTokensDelta: number;
 
-  conversationTokensA: number;
-  conversationTokensB: number;
-  conversationTokensDelta: number;
+  conversationTokensA: number | null;
+  conversationTokensB: number | null;
+  conversationTokensDelta: number | null;
 
   fixedOverheadA: number | null;
   fixedOverheadB: number | null;

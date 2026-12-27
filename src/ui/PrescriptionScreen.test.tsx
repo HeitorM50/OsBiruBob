@@ -97,6 +97,8 @@ function mount(props: Partial<PrescriptionScreenProps> = {}): MountedScreen {
   act(() => {
     root.render(
       <PrescriptionScreen
+        blockers={props.blockers}
+        rootTaskIds={props.rootTaskIds}
         prescriptions={props.prescriptions ?? []}
         findings={props.findings ?? []}
         existingAgentsMd={props.existingAgentsMd ?? null}
@@ -197,7 +199,12 @@ describe("PrescriptionScreen", () => {
   });
 
   it("renders no tabs and an empty state when there are no traceable prescriptions", () => {
-    const { container } = mount();
+    const { container } = mount({
+      blockers: [{ taskId: "hidden-id", kind: "skill-overhead", reason: "loadedSkills" }],
+      rootTaskIds: ["hidden-id"],
+    });
+    expect(container.textContent).toContain("Task 1 · Skill usage unavailable");
+    expect(container.textContent).not.toContain("hidden-id");
     expect(container.querySelectorAll('[role="tab"]')).toHaveLength(0);
     expect(container.textContent).toContain(
       "No configuration recommendations for this session."
