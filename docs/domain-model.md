@@ -1128,3 +1128,36 @@ conhecido (ex.: novo valor de `MessageRole`, novo `FindingKind`).
 | **Comando externo** | Chamada de `execute_command`. Cada uma é candidata a virar ferramenta de MCP, porque o shell devolve texto não-estruturado que o agente precisa interpretar dentro do contexto. |
 | **Catálogo** | Dado curado em `data/`, versionado, que traduz sinal do export em recomendação nomeada (Modelo 10). Entrada confiável, ao contrário do export. |
 | **Estimativa** | Número derivado por rateio ou heurística, nunca medido. Deve ser rotulado como tal na saída e só é confirmado pela Rodada B. (I-6) |
+
+## Variantes de sessão e observação
+
+`SourceSession` e `SourceReport` separam o contrato Bob dos perfis `claude` e
+`codex`. O contrato Bob acima permanece intacto. Um `TranscriptEvent` carrega
+origem, posição física (linha e bloco a partir de 1), instante opcional em
+milissegundos e uma operação tipada. O `TranscriptReport` contém medições,
+avisos, fatos de chamadas e amostras. Não há preço, janela, inventário ou
+permissões simulados. As regras de contagem constam nos perfis
+[Claude Code](claude-code-jsonl.md) e [Codex](codex-jsonl.md).
+
+Cada `Measure` tem `total`, `subtotal`, `contributors`, `eligible` e `reason`.
+Só inteiros seguros não negativos entram nas somas. Sem contribuições, inclusive
+após perda de evidência, a medida fica nula. O subtotal preserva o que foi medido.
+Valores negativos, fracionários ou acima do limite de inteiros seguros geram
+o aviso `invalidCounter` quando há uma medição recuperável no registro. Um campo
+ausente não produz esse aviso. O total exige cobertura suficiente. Um instantâneo cumulativo posterior válido
+pode cobrir um campo ausente antes. Na pasta contam-se raízes com alguma medição
+e com medição completa, ambas em relação às raízes aceitas. Sem perda de arquivos,
+um estouro em uma soma deixa indisponível apenas o campo afetado. Se faltam
+raízes por erro de leitura, rejeição ou limite, só há subtotais.
+
+| Regra | Evidência e unidade | Confiança |
+| --- | --- | --- |
+| redundant-read | Repetições da mesma seleção após retorno, sem possível escrita ou sobreposição | Média, baixa se o retorno não confirma sucesso |
+| retry-after-error | Novas tentativas com argumentos equivalentes após falha confirmada, até o sucesso ou a última falha conhecida | Média |
+| large-tool-output | Pelo menos 65.536 bytes UTF-8 de texto retornado, com limite inferior explícito quando há blocos opacos | Alta |
+| cache-interruption | Leitura de cache positiva seguida de zero medido no mesmo modelo, com entrada suficiente para o prefixo anterior | Média |
+| always-failing-tool | Pelo menos três tentativas da mesma ferramenta privada, todas falhas em raiz completa | Alta |
+
+Cada achado tem ordinal local, posições e métrica com unidade. Um detector sem
+evidência elegível tem contagem nula. As regras podem se sobrepor e não medem
+economia. A pasta não distribui tokens de uma sessão entre ferramentas.

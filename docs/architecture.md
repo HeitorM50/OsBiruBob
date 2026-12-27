@@ -616,3 +616,37 @@ Estas armadilhas devem ser tratadas explicitamente no parser e nos testes:
   duas vezes ao agregar a sessão.
 - `gitSha` e `gitBranch` vêm `null`. O commit de partida é registrado
   manualmente.
+
+## Sessões JSONL
+
+O fluxo de configuração e comparação acima continua específico do IBM Bob.
+Para [Claude Code](claude-code-jsonl.md) e [Codex](codex-jsonl.md), os adaptadores
+irmãos usam `readSession` de `src/transcripts.ts`. O navegador lê um arquivo por vez
+em fatias de 64 KiB. A CLI abre fluxos do mesmo tamanho. Só a CLI percorre pastas.
+
+1. `parser/framing.ts` reconhece um possível objeto Bob único pelas chaves de topo
+   antes de relê-lo para validação. JSONL usa uma linha por registro, com limite de
+   8 MiB antes da decodificação. Ao excedê-lo, descarta os bytes até o próximo LF.
+2. `parser/transcript.ts` valida a origem e emite eventos tipados. O observador
+   mantém índices privados de IDs, seleções e modelos. A assinatura de conteúdo de
+   resultado usa `stableHash` local apenas para distinguir repetições. Não é prova de
+   identidade e colisões são possíveis. Cada arquivo dispõe de 32.768 entradas
+   combinadas e 16 MiB de chaves em UTF-8, com reserva para evidências.
+3. `observe/transcript.ts` encerra o arquivo antes de liberar o relatório.
+   Atividade desconhecida separa inferências. Danos e compactação também separam
+   pares pendentes. `diagnose/transcript.ts` opera sobre fatos sem conteúdo bruto.
+   A projeção pública usa posições, ordinais, medidas e nomes permitidos.
+   A interface mantém apenas o resumo e os achados até substituição ou recarga.
+4. `aggregate.ts` recebe arquivos validados, um por vez. A ordem é a dos argumentos
+   e depois a ordem lexical por diretório. O primeiro arquivo utilizável de cada
+   origem e ID vence. Uma cópia mais curta pode subestimar o total. O primeiro
+   diretório de trabalho registrado define o grupo anônimo, sem pesquisa em disco.
+   A falta do diretório tem grupo separado. Links, arquivos especiais, diretórios
+   ocultos, arquivos sem extensão JSONL e diretórios de subagentes são ignorados.
+   O orçamento global é de 65.536 entradas e 16 MiB de chaves, incluindo a enumeração.
+   Exaustão local rejeita o arquivo. Exaustão global interrompe a varredura com
+   cobertura explícita. Nenhum índice é persistido.
+
+As saídas agregadas omitem referências individuais. As saídas JSONL nunca incluem
+nomes de arquivo, texto de mensagens, comandos, argumentos, caminhos, IDs, modelos,
+chaves fornecidas pelo arquivo, horários ou detalhes de exceções.

@@ -274,7 +274,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     await returnToLoadAfterAnalysis();
     expect(screen.getAllByText("sample-export.json").length).toBeGreaterThan(0);
 
-    const selector = screen.getByLabelText("Select JSON exports from IBM Bob");
+    const selector = screen.getByLabelText("Select IBM Bob JSON exports or one Claude Code or Codex JSONL session");
     fireEvent.change(selector, { target: { files: [exportFile("custom-a.json")] } });
 
     await returnToLoadAfterAnalysis();
@@ -313,7 +313,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "4 · Compare" }));
     const fileInput = screen.getByLabelText(
-      "Select JSON exports from IBM Bob"
+      "Select IBM Bob JSON exports or one Claude Code or Codex JSONL session"
     ) as HTMLInputElement;
     const clickSpy = vi.spyOn(fileInput, "click");
 
@@ -354,7 +354,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     });
 
     expect(screen.getByText(/Analyzing/)).toBeTruthy();
-    expect(screen.getByText(/large.json/)).toBeTruthy();
+    expect(screen.queryByText(/large.json/)).toBeNull();
     expect(screen.getByText("Not a single byte left your machine.")).toBeTruthy();
 
     await act(async () => resolveRead?.(sampleExport));
@@ -388,11 +388,11 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     });
 
     expect(
-      await screen.findByText("Valid JSON, but not a Bob session export")
+      await screen.findByLabelText("Rejected files")
     ).toBeTruthy();
     expect(screen.queryByTestId("diagnose-screen")).toBeNull();
-    expect(screen.getByText(/broken\.json/)).toBeTruthy();
-    expect(screen.getByText(/package\.json/)).toBeTruthy();
+    expect(screen.queryByText(/broken\.json/)).toBeNull();
+    expect(screen.queryByText(/package\.json/)).toBeNull();
     expect(screen.getAllByText("existing-a.json")).toHaveLength(2);
     expect(screen.queryByText("valid-b.json")).toBeNull();
   });
@@ -411,12 +411,13 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "4 · Compare" }));
     const fileInput = screen.getByLabelText(
-      "Select JSON exports from IBM Bob"
+      "Select IBM Bob JSON exports or one Claude Code or Codex JSONL session"
     ) as HTMLInputElement;
     fireEvent.click(screen.getByRole("button", { name: "Add Round B" }));
     fireEvent.change(fileInput, { target: { files: [exportFile("broken-b.json")] } });
 
-    expect(await screen.findByText(/broken-b\.json/)).toBeTruthy();
+    expect(await screen.findByLabelText("Rejected files")).toBeTruthy();
+    expect(screen.queryByText(/broken-b\.json/)).toBeNull();
     expect(screen.getByTestId("dropzone")).toBeTruthy();
     expect(screen.getAllByText("round-a.json")).toHaveLength(2);
     expect(screen.queryByText("Round B")).toBeNull();
@@ -581,7 +582,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
 
   it("ignores an empty selection", async () => {
     render(<App readText={async () => sampleExport} />);
-    fireEvent.change(screen.getByLabelText("Select JSON exports from IBM Bob"), {
+    fireEvent.change(screen.getByLabelText("Select IBM Bob JSON exports or one Claude Code or Codex JSONL session"), {
       target: { files: [] },
     });
 
@@ -756,5 +757,46 @@ describe("tools used from the selected inventory", () => {
     await loadInventory(names);
     expect(screen.getByText("No tools from this inventory were called")).toBeTruthy();
     expect(screen.queryByText("Tool inventory unavailable")).toBeNull();
+  });
+});
+
+describe("local JSONL diagnosis", () => {
+  const marker = "never-show-this-marker";
+  const picker = () => screen.getByLabelText(/Select IBM Bob JSON exports/);
+  const session = (data: string) => new File([data], marker + ".jsonl");
+  const data = JSON.stringify({ type: "assistant", sessionId: marker, message: { id: marker,
+    role: "assistant", model: marker, content: marker, usage: { output_tokens: 3 } } });
+  it("selects by structure, hides names during loading and retains diagnosis on failed replacement", async () => {
+    render(<App />);
+    const input = picker();
+    expect(input.getAttribute("accept")).toContain(".jsonl");
+    fireEvent.change(input, { target: { files: [new File([data], marker + ".json")] } });
+    expect(screen.getByText(/Analyzing/)).toBeTruthy();
+    expect(document.body.outerHTML).not.toContain(marker);
+    const heading = await screen.findByRole("heading", { name: "Claude Code diagnosis" });
+    expect(document.activeElement).toBe(heading);
+    expect(document.body.outerHTML).not.toContain(marker);
+    expect(screen.getByRole("button", { name: /3 · Fix/ }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: /4 · Compare/ }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByText("Select another file"));
+    fireEvent.change(picker(), { target: { files: [session(marker)] } });
+    const errors = await screen.findByLabelText("Rejected files");
+    expect(document.activeElement).toBe(errors);
+    expect(document.body.outerHTML).not.toContain(marker);
+    fireEvent.click(screen.getByText("Return to diagnosis"));
+    expect(screen.getByRole("heading", { name: "Claude Code diagnosis" })).toBeTruthy();
+  });
+
+  it("rejects mixed and multiple sessions, supports drop and explains partial coverage", async () => {
+    render(<App />);
+    for (const second of [session(data), exportFile("bob.json")]) {
+      fireEvent.drop(screen.getByTestId("dropzone"), { dataTransfer: { files: [session(data), second] } });
+      expect(await screen.findByText(/CLI --folder/)).toBeTruthy();
+      expect(document.body.outerHTML).not.toContain(marker);
+    }
+    fireEvent.drop(screen.getByTestId("dropzone"), { dataTransfer: { files: [session(data + "\n{" + marker)] } });
+    expect(await screen.findByText("Partial results")).toBeTruthy();
+    expect(screen.getByText("Line 2 · truncated")).toBeTruthy();
+    expect(document.body.outerHTML).not.toContain(marker);
   });
 });

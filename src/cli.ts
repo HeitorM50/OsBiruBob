@@ -1,22 +1,10 @@
-/**
- * CLI entry point — Hindsight (Phase 2 exit gate)
- *
- * Responsibility:
- *  - Read the export file from disk (the ONLY module allowed to use fs).
- *  - Invoke the pure pipeline: parseSession → observe.
- *  - Emit a human-readable summary to stdout.
- *  - Emit the full ObserveReport as JSON to stdout when --json is requested.
- *  - Exit with code 1 on any error; provide an actionable message to stderr.
- *
- * Redacts sensitive data (message content, tool arguments) before display.
- * Demo mode loads fixtures/sample-export.json — no credentials, no network.
- *
- * The core pipeline (parseSession + observe) is pure and browser-safe.
- * Only this file uses Node APIs (fs, path, process).
- */
-
-import { readFileSync } from "fs";
-import { join } from "path";
+/** Filesystem and terminal boundary. All transcript analysis is shared with the browser. */
+import { createReadStream } from "node:fs";
+import { lstat, opendir } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { readSession, describeError } from "./transcripts";
+import { InputError, chunkSize } from "./parser/framing";
+import { Scan } from "./aggregate";
 import { parseSession } from "./parser/index";
 import { observe } from "./observe/index";
 import { toPublicReport } from "./observe/public-report";
@@ -25,90 +13,51 @@ import { displayToolName } from "./domain/identifier";
 import { compare } from "./compare/index";
 import type { ObserveReport, Comparison } from "./domain/types";
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+const help = `Hindsight — offline session analysis
+  --input <file> [--json]    Bob JSON, Claude Code or Codex JSONL
+  --folder <dir> [--folder <dir> ...] [--json]
+                             Recursively summarize designated JSONL session directories
+  --demo [--json]            Built-in IBM Bob example
+  --compare <a> <b>          Compare two IBM Bob exports
+  --help                     Show this help
 
-function die(message: string): never {
-  process.stderr.write(`\nHindsight error: ${message}\n\n`);
-  process.exit(1);
-}
+Partial or unusable results exit 1. Folder results omit paths and per-session evidence.
+`;
 
-function usage(): void {
-  process.stdout.write(
-    [
-      "",
-      "Hindsight — Phase 2 pipeline (parser + observe)",
-      "",
-      "Usage:",
-      "  npx tsx src/cli.ts --input <path/to/export.json> [--json]",
-      "  npx tsx src/cli.ts --demo [--json]",
-      "  npx tsx src/cli.ts --compare <fileA> <fileB>",
-      "",
-      "Options:",
-      "  --input <file>        Path to the Bob session export JSON",
-      "  --demo                Run against fixtures/sample-export.json",
-      "  --json                Emit the full ObserveReport JSON to stdout",
-      "  --compare <a> <b>     Compare two exports and print a delta table",
-      "  --help                Show this help",
-      "",
-    ].join("\n")
-  );
-}
-
-/** Parse CLI args — returns the input file path and flags. */
-function parseArgs(argv: string[]): {
-  inputPath: string | null;
-  emitJson: boolean;
-  compareA: string | null;
-  compareB: string | null;
-} {
-  const args = argv.slice(2);
-
-  if (args.includes("--help")) {
-    usage();
-    process.exit(0);
-  }
-
-  let inputPath: string | null = null;
-  let emitJson = false;
-  let compareA: string | null = null;
-  let compareB: string | null = null;
-
+function parseArgs(args: string[]) {
+  const folders: string[] = [];
+  const inputs: string[] = [];
+  let compare = false, demo = false, json = false;
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--demo") {
-      inputPath = join(process.cwd(), "fixtures", "sample-export.json");
-    } else if (args[i] === "--input") {
-      const next = args[i + 1];
-      if (!next || next.startsWith("--")) {
-        die("--input requires a file path argument");
-      }
-      inputPath = next;
-      i++;
-    } else if (args[i] === "--compare") {
-      const a = args[i + 1];
-      const b = args[i + 2];
-      if (!a || a.startsWith("--") || !b || b.startsWith("--")) {
-        die("--compare requires two file path arguments: --compare <fileA> <fileB>");
-      }
-      compareA = a;
-      compareB = b;
-      i += 2;
-    } else if (args[i] === "--json") {
-      emitJson = true;
+    const next = () => {
+      const value = args[++i];
+      if (!value || value.startsWith("--")) throw new Error();
+      return value;
+    };
+    switch (args[i]) {
+      case "--json": json = true; break;
+      case "--demo":
+        // The existing npm demo passes the sample as both --input and --demo.
+        if (demo || compare || (inputs.length && inputs[0] !== "fixtures/sample-export.json")) throw new Error();
+        demo = true;
+        inputs[0] = join(process.cwd(), "fixtures", "sample-export.json");
+        break;
+      case "--folder": folders.push(next()); break;
+      case "--compare":
+        if (inputs.length) throw new Error();
+        compare = true;
+        inputs.push(next(), next());
+        break;
+      case "--input":
+        if (compare || inputs.length) throw new Error();
+        inputs[0] = next();
+        break;
+      default: throw new Error();
     }
   }
-
-  if (compareA === null && inputPath === null) {
-    die("No input file specified. Use --input <file>, --demo, or --compare <a> <b>");
-  }
-
-  return { inputPath, emitJson, compareA, compareB };
+  if (!!folders.length === !!inputs.length || compare && json) throw new Error();
+  return { inputs, folders, compare, json };
 }
-
-// ---------------------------------------------------------------------------
-// Human-readable output
-// ---------------------------------------------------------------------------
 
 /**
  * Format the ObserveReport as a human-readable CLI summary.
@@ -304,80 +253,134 @@ function formatComparison(cmp: Comparison): string {
   return lines.join("\n");
 }
 
-// ---------------------------------------------------------------------------
-// main — CLI entry point (Node only)
-// ---------------------------------------------------------------------------
 
-function main(): void {
-  const { inputPath, emitJson, compareA, compareB } = parseArgs(process.argv);
+function reader(file: string) {
+  return () => createReadStream(file, { highWaterMark: chunkSize });
+}
 
-  // ── Compare mode ──────────────────────────────────────────────────────────
-  if (compareA !== null && compareB !== null) {
-    let contentA: string;
-    let contentB: string;
+async function single(file: string) {
+  if (!(await lstat(file)).isFile()) throw new InputError("unreadable");
+  if (resolve(file).split(/[\\/]/).includes("subagents")) throw new InputError("child");
+  return readSession(reader(file));
+}
 
-    try {
-      contentA = readFileSync(compareA, "utf-8");
-    } catch (err) {
-      die(`Cannot read file "${compareA}": ${err instanceof Error ? err.message : String(err)}`);
-    }
-    try {
-      contentB = readFileSync(compareB, "utf-8");
-    } catch (err) {
-      die(`Cannot read file "${compareB}": ${err instanceof Error ? err.message : String(err)}`);
-    }
+const sensitiveName = /(?:^|[_.-])(?:credentials?|secrets?|passwords?|tokens?|private.keys?|api.keys?)(?:[_.-]|$)/i;
+const protectedDirectory = /^\.(?:ssh|aws|gnupg|config|env|password-store)(?:\.|$)/i;
 
-    const resultA = runObserve(contentA);
-    if (!resultA.ok) die(`Parse failed for file A: ${resultA.message}`);
-
-    const resultB = runObserve(contentB);
-    if (!resultB.ok) die(`Parse failed for file B: ${resultB.message}`);
-
-    const cmp = compare(resultA.report, resultB.report);
-    process.stdout.write(formatComparison(cmp));
-    return;
-  }
-
-  // ── Single-file observe mode ──────────────────────────────────────────────
-  if (inputPath === null) {
-    die("No input file specified. Use --input <file>, --demo, or --compare <a> <b>");
-  }
-
-  // Read file — the ONLY fs operation in the entire pipeline
-  let content: string;
+async function scanFolders(roots: string[]) {
+  const scan = new Scan();
   try {
-    content = readFileSync(inputPath, "utf-8");
+    for (const root of roots) {
+      const path = resolve(root);
+      scan.budget.add(path);
+      const pending = [path];
+      while (pending.length) {
+        const current = pending.pop()!;
+        try {
+          const stat = await lstat(current);
+          if (stat.isSymbolicLink()) {
+            scan.files.links++;
+            if (current === path) scan.files.rejected++;
+            continue;
+          }
+          if (current === path && (!stat.isDirectory() ||
+            path.split(/[\\/]/).some(part => protectedDirectory.test(part) || sensitiveName.test(part)))) {
+            scan.files.rejected++;
+            continue;
+          }
+          if (stat.isDirectory()) {
+            if (current.split(/[\\/]/).includes("subagents")) { scan.files.skippedDirectories++; continue; }
+            const entries: string[] = [];
+            for await (const entry of await opendir(current)) {
+              const name = entry.name;
+              scan.budget.add(name);
+              if (name.startsWith(".") || sensitiveName.test(name)) continue;
+              if (entry.isSymbolicLink()) { scan.files.links++; continue; }
+              if (entry.isDirectory() && name === "subagents") { scan.files.skippedDirectories++; continue; }
+              if (!entry.isDirectory() && !(entry.isFile() && /\.jsonl$/i.test(name))) continue;
+              const child = join(current, name);
+              scan.budget.add(child, 0);
+              entries.push(child);
+            }
+            entries.sort().reverse();
+            for (const child of entries) pending.push(child);
+            continue;
+          }
+          if (!stat.isFile()) continue;
+        } catch (err) {
+          if (err instanceof InputError) throw err;
+          scan.files.unreadable++;
+          continue;
+        }
+        const result = await readSession(reader(current), false).catch(err => {
+          scan.reject(err);
+          return null;
+        });
+        if (result && result.source !== "bob") scan.fold(result.session, result.report);
+      }
+    }
   } catch (err) {
-    die(
-      `Cannot read file "${inputPath}": ${err instanceof Error ? err.message : String(err)}\n` +
-        `  Verify the path exists and is readable.`
-    );
+    if (!(err instanceof InputError) || err.code !== "limit") throw err;
+    scan.exhausted = true;
   }
+  return scan.result();
+}
 
-  const result = runObserve(content);
-  if (!result.ok) {
-    die(result.message);
+// Render the same closed public schema in both modes, including all coverage fields.
+function textReport(value: unknown, indent = ""): string {
+  if (value === null) return "unavailable";
+  if (typeof value !== "object") return String(value);
+  const fields = Object.entries(value);
+  if (!fields.length) return "none";
+  return fields.map(([key, v]) => {
+    const label = Array.isArray(value) ? "–" : key;
+    const body = textReport(v, indent + "  ");
+    return indent + label + (body.includes("\n") || body.startsWith(" ") ? "\n" : "  ") + body;
+  }).join("\n");
+}
+
+export async function runCli(args: string[], write: (s: string) => void, error: (s: string) => void): Promise<number> {
+  const json = args.includes("--json");
+  const print = (data: unknown) => write((json ? JSON.stringify(data, null, 2) : textReport(data)) + "\n");
+  if (args.length === 1 && args[0] === "--help") { write(help); return 0; }
+  let options;
+  try { options = parseArgs(args); }
+  catch {
+    if (json) print({ error: "invocation" });
+    else error("Invalid arguments.\n" + help);
+    return 1;
   }
-
-  const { report } = result;
-
-  if (emitJson) {
-    // Emit a redacted projection — workspace, task titles, tool arguments,
-    // external command raw text, and human intervention content are replaced
-    // with [REDACTED] to prevent accidental leakage.
-    process.stdout.write(JSON.stringify(toPublicReport(report), null, 2) + "\n");
-  } else {
-    process.stdout.write(formatReport(report));
+  try {
+    if (options.folders.length) {
+      const report = await scanFolders(options.folders);
+      print(report);
+      return report.status === "complete" ? 0 : 1;
+    }
+    const first = await single(options.inputs[0]);
+    if (options.compare) {
+      if (first.source !== "bob") throw new InputError("bobOnly");
+      const second = await single(options.inputs[1]);
+      if (second.source !== "bob") throw new InputError("bobOnly");
+      write(formatComparison(compare(observe(first.session), observe(second.session))));
+      return 0;
+    }
+    if (first.source !== "bob") {
+      print(first.report);
+      return first.report.status === "complete" ? 0 : 1;
+    }
+    const report = observe(first.session);
+    if (json) print(toPublicReport(report));
+    else write(formatReport(report));
+    return 0;
+  } catch (err) {
+    const failure = describeError(err);
+    if (json) print(failure);
+    else error("Hindsight error: " + failure.message + (failure.line ? " Line " + failure.line : "") + "\n");
+    return 1;
   }
 }
 
-// Only run as CLI entrypoint — not when imported as a module (tests, UI).
-// tsx sets import.meta.url; when run directly the url matches the argv[1] path.
-// Vitest imports this file as a module, so process.argv[1] will not be this file.
-if (
-  typeof process !== "undefined" &&
-  process.argv[1] !== undefined &&
-  (process.argv[1].endsWith("cli.ts") || process.argv[1].endsWith("cli.js"))
-) {
-  main();
+if (typeof process !== "undefined" && /[/\\]cli\.(ts|js)$/.test(process.argv[1] ?? "")) {
+  void runCli(process.argv.slice(2), s => process.stdout.write(s), s => process.stderr.write(s))
+    .then(code => { process.exitCode = code; });
 }
