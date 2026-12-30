@@ -1,7 +1,11 @@
-import type { FullDiagnosis, ObserveReport } from "../domain/types";
+import type { FullDiagnosis, ObserveReport, Session } from "../domain/types";
 import { diagnoseWithCatalogs } from "../diagnose";
 import { observe } from "../observe";
 import { parseSession } from "../parser";
+import { describeError, readSession } from "../transcripts";
+import { fileReader, readFileText } from "./file-reader";
+import type { PublicTranscript } from "../diagnose/transcript";
+
 
 export type AnalysisSource = "demo" | "file";
 
@@ -66,8 +70,12 @@ export function analyzeExport(
     };
   }
 
+  return analyzeBob(parsed.value, fileName, source, maxContextWindow);
+}
+
+function analyzeBob(session: Session, fileName: string, source: AnalysisSource, maxContextWindow: number | null): AnalysisResult {
   try {
-    const report = observe(parsed.value, maxContextWindow);
+    const report = observe(session, maxContextWindow);
     const diagnosis = diagnoseWithCatalogs(report);
     return {
       ok: true,
@@ -83,5 +91,32 @@ export function analyzeExport(
           "The export was read, but the analysis could not be completed. Try exporting the session again.",
       },
     };
+  }
+}
+
+
+export type TranscriptSummary = Omit<PublicTranscript, "calls" | "samples"> & { attempts: number };
+const bobErrorLimit = 64 * 1024 * 1024;
+type FileResult = AnalysisResult | { transcript: TranscriptSummary };
+
+export async function analyzeFile(file: File, readText?: (file: File) => Promise<string>): Promise<FileResult> {
+  try {
+    const bytes = readText ? new TextEncoder().encode(await readText(file)) : null;
+    const input = await readSession(bytes ? async function* () { yield bytes; } : fileReader(file));
+    if (input.source === "bob") return analyzeBob(input.session, file.name, "file", null);
+    const { calls, samples, ...summary } = input.report;
+    return { transcript: { ...summary, attempts: calls.length } };
+  } catch (error) {
+    // Outside JSONL the user meant a Bob export: name the file and the cause.
+    if (!/\.jsonl$/i.test(file.name) && file.size <= bobErrorLimit) {
+      try {
+        return analyzeExport(await (readText ?? readFileText)(file), file.name, "file");
+      } catch { /* Unreadable: report it below. */ }
+    }
+    const { message, line } = describeError(error);
+    return { ok: false, error: {
+      fileName: "Local file", code: "analysis-failed",
+      message: "The file could not be read. " + message + (line ? " Line " + line + "." : ""),
+    } };
   }
 }

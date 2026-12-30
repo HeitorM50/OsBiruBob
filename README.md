@@ -12,6 +12,48 @@ baseline and Round B after configuration) and walk through the full diagnosis,
 prescriptions, and A/B comparison without an installation, account, API key, or
 network request.
 
+## Local Claude Code and Codex sessions
+
+Use **Select files** or drop one saved JSONL session on **Load**. **Diagnose**
+shows token coverage, possible cache interruptions, repeated file requests,
+retries, large returned text and consistently failing tools. Each finding
+points to lines in your own file. Fix, comparison and the demo use IBM Bob exports.
+
+With the existing dependencies installed, try the synthetic examples locally.
+
+```sh
+npm run build
+node dist/cli.js --input fixtures/transcripts/codex.jsonl --json
+node dist/cli.js --input fixtures/transcripts/claude.jsonl
+node dist/cli.js --folder path/to/session-directory --folder path/to/another-directory --json
+```
+
+Use only designated session directories. The CLI recursively reads regular
+JSONL files in order, skips links and hidden entries, and reports anonymous
+project numbers, approved tool labels and waste categories. The first usable
+copy of each root wins, so a shorter copy can undercount a resumed session.
+Projects group exact recorded working directories. Missing directories have a
+separate bucket. Child sessions, unresolved origins and Codex forks are excluded.
+Files without a conversation are counted as inactive. Files named like stored
+credentials are skipped, counted as protected and make the result partial.
+Tool rows count calls and outcomes. Waste rows count findings and affected
+roots independently. No token savings are inferred.
+
+A complete run exits 0. Exit 1 indicates invalid arguments, unusable input,
+a rejected file or partial results. Check the status and coverage before
+using subtotals. Null means unavailable. The fixtures directory intentionally
+includes broken and empty inputs, so scanning that directory exits 1.
+
+See the [Claude Code](docs/claude-code-jsonl.md) and [Codex](docs/codex-jsonl.md)
+profiles and the [streaming limits](docs/architecture.md#sessões-jsonl).
+After building the CLI, run the optional memory check with roughly 1.1 GB of
+free space. It generates and removes one synthetic file at a time, verifies
+the final event and measures peak RSS inside each fresh CLI process.
+
+```sh
+timeout 300 node --max-old-space-size=256 scripts/check-transcript-memory.cjs
+```
+
 ## What's new in 0.2.0
 
 The first release after the hackathon focuses on making every recommendation

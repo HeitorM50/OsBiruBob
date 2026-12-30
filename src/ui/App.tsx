@@ -9,11 +9,11 @@ import {
   prescribeOverheadReduction,
 } from "../prescribe";
 import {
-  analyzeExport,
+  analyzeExport, analyzeFile, type TranscriptSummary,
   type AnalysisError,
   type AnalyzedExport,
 } from "./analysis";
-import { readFileText } from "./file-reader";
+import { TranscriptScreen } from "./TranscriptScreen";
 import styles from "./App.module.css";
 import { DiagnoseScreen } from "./DiagnoseScreen";
 import { PrescriptionScreen } from "./PrescriptionScreen";
@@ -75,7 +75,7 @@ function defaultTaskIndex(analysis: LoadedAnalysis | undefined): number {
 }
 
 export default function App({
-  readText = readFileText,
+  readText,
   exampleContent = sampleExport,
   exampleContentB = rodadaBExport,
 }: AppProps): React.JSX.Element {
@@ -109,10 +109,16 @@ export default function App({
     window.scrollTo({ top: 0, behavior: "auto" });
   }, [activeScreen]);
 
+  const [transcript, setTranscript] = useState<TranscriptSummary | null>(null);
+  const errorRef = useRef<HTMLElement>(null);
   const [analyses, setAnalyses] = useState<LoadedAnalysis[]>([]);
   const [errors, setErrors] = useState<InputError[]>([]);
   const [loadingNames, setLoadingNames] = useState<string[]>([]);
   const [dragActive, setDragActive] = useState(false);
+
+  useEffect(() => {
+    if (errors.length) errorRef.current?.focus();
+  }, [errors]);
 
   const loading = loadingNames.length > 0;
   const canCompare = analyses.length >= 2;
@@ -136,26 +142,27 @@ export default function App({
     setErrors([]);
     setFocusedFindingId(null);
     setFocusedPrescriptionId(null);
-    setLoadingNames(files.map((file) => file.name));
-
-    const results = await Promise.all(
-      files.map(async (file) => {
-        try {
-          const raw = await readText(file);
-          return analyzeExport(raw, file.name, "file");
-        } catch {
-          return {
-            ok: false as const,
-            error: {
-              fileName: file.name,
-              code: "analysis-failed" as const,
-              message:
-                "The file could not be read. Select it again or generate a new export in IBM Bob.",
-            },
-          };
+    setLoadingNames(["local session data"]);
+    const results = [];
+    for (const file of files) {
+      const result = await analyzeFile(file, readText);
+      if ("transcript" in result) {
+        if (files.length !== 1 || mode !== "replace") {
+          setErrors([errorWithId({
+            fileName: "JSONL", code: "analysis-failed",
+            message: "Select one JSONL session with Select files. Use the CLI --folder option for multiple sessions. Comparison requires IBM Bob exports.",
+          })]);
+          setActiveScreen("load");
+        } else {
+          setAnalyses([]);
+          setTranscript(result.transcript);
+          setActiveScreen("diagnose");
         }
-      })
-    );
+        setLoadingNames([]);
+        return;
+      }
+      results.push(result);
+    }
 
     const accepted = results
       .filter((result) => result.ok)
@@ -168,6 +175,7 @@ export default function App({
     if (rejected.length > 0) {
       setActiveScreen("load");
     } else if (accepted.length > 0) {
+      setTranscript(null);
       if (mode === "add-round-b") {
         setAnalyses((current) =>
           current.length > 0 ? [current[0], ...accepted] : accepted
@@ -234,6 +242,7 @@ export default function App({
       setErrors(newErrors);
       setActiveScreen("load");
     } else if (newAnalyses.length > 0) {
+      setTranscript(null);
       setAnalyses(newAnalyses);
       setMaxContextWindowInput(String(DEMO_MAX_CONTEXT_WINDOW));
       setContextWindowAssumed(true);
@@ -244,6 +253,7 @@ export default function App({
   }
 
   function clearAnalyses(): void {
+    setTranscript(null);
     nextId.current = 1;
     setAnalyses([]);
     setErrors([]);
@@ -346,14 +356,14 @@ export default function App({
             <span className={styles.brand}>Hindsight</span>
             <span className={styles.divider} aria-hidden="true" />
             <span className={styles.currentFile}>
-              {analyses[0]?.fileName ?? "no file"}
+              {transcript ? "Local JSONL" : analyses[0]?.fileName ?? "no file"}
             </span>
           </div>
 
           <nav aria-label="Analysis steps" className={styles.steps}>
             {STEPS.map((step, index) => {
               const enabled =
-                step.id === "load" || selectedAnalysis !== undefined;
+                step.id === "load" || selectedAnalysis !== undefined || (step.id === "diagnose" && !!transcript);
               const active = activeScreen === step.id;
               return (
                 <button
@@ -403,9 +413,9 @@ export default function App({
         id={inputId}
         className={styles.fileInput}
         type="file"
-        accept=".json,application/json"
+        accept=".json,.jsonl,application/json,application/x-ndjson"
         multiple
-        aria-label="Select JSON exports from IBM Bob"
+        aria-label="Select IBM Bob JSON exports or one Claude Code or Codex JSONL session"
         onChange={(event) => {
           const mode = uploadModeRef.current;
           uploadModeRef.current = "replace";
@@ -414,7 +424,15 @@ export default function App({
         }}
       />
 
-      {activeScreen === "diagnose" && selectedAnalysis ? (
+      {loading && activeScreen !== "load" && (
+        <div className={styles.exportGuide} role="status">Analyzing local session data…</div>
+      )}
+      {activeScreen === "diagnose" && transcript ? (
+        <TranscriptScreen report={transcript} replace={() => {
+          uploadModeRef.current = "replace";
+          inputRef.current?.click();
+        }} />
+      ) : activeScreen === "diagnose" && selectedAnalysis ? (
         <DiagnoseScreen
           context={selectedTask?.context ?? null}
           findings={diagnoseFindings}
@@ -462,9 +480,9 @@ export default function App({
           <section className={styles.intro}>
             <h1>The retrospective your agent session never had</h1>
             <p>
-              Drop the JSON export of an IBM Bob session. Hindsight shows where
-              the configuration wastes context and money, generates the corrected
-              configuration and sets up the comparison between rounds.
+              Drop one Claude Code or Codex JSONL session to inspect token usage
+              and tool activity. IBM Bob JSON exports also support configuration
+              fixes and comparison between rounds.
             </p>
           </section>
 
@@ -501,7 +519,7 @@ export default function App({
                 ↓
               </div>
               <h2>Drop your export files here</h2>
-              <p>or pick them from your computer · JSON</p>
+              <p>or pick them from your computer · JSON or JSONL</p>
               <div className={styles.dropActions}>
                 <button
                   type="button"
@@ -543,6 +561,7 @@ export default function App({
               <button
                 type="button"
                 className={styles.slotButton}
+                disabled={!!transcript || loading}
                 onClick={() => {
                   uploadModeRef.current = "set-round-a";
                   inputRef.current?.click();
@@ -566,6 +585,7 @@ export default function App({
               <button
                 type="button"
                 className={styles.slotButton}
+                disabled={!!transcript || loading}
                 onClick={() => {
                   uploadModeRef.current = "add-round-b";
                   inputRef.current?.click();
@@ -627,6 +647,8 @@ export default function App({
           {errors.length > 0 && (
             <section
               className={styles.errorList}
+              ref={errorRef}
+              tabIndex={-1}
               aria-label="Rejected files"
               aria-live="polite"
             >
@@ -647,6 +669,14 @@ export default function App({
                   </div>
                 </article>
               ))}
+            </section>
+          )}
+
+          {transcript && (
+            <section className={styles.exportGuide}>
+              <h2>JSONL session loaded</h2>
+              <button type="button" className={styles.clearButton} onClick={() => setActiveScreen("diagnose")}>Return to diagnosis</button>{" "}
+              <button type="button" className={styles.clearButton} onClick={clearAnalyses}>Clear analyses</button>
             </section>
           )}
 

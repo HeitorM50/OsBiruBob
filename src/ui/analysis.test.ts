@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { toPublicReport } from "../observe/public-report";
 import { prescribeOverheadReduction } from "../prescribe/overhead";
 import { diagnoseWithCatalogs } from "../diagnose";
-import { analyzeExport } from "./analysis";
+import { analyzeExport, analyzeFile } from "./analysis";
 
 const baseline = readFileSync(resolve(__dirname, "../../fixtures/sample-export.json"), "utf8");
 
@@ -110,4 +110,12 @@ describe("Skill evidence from an export", () => {
       { taskId: task.taskId, kind: "unused-tool", reason: "toolInventory" },
     ]);
   });
+});
+
+it.each([
+  ["", "empty-file"], ["{", "invalid-json"], ['{"name":"x"}', "not-bob-export"],
+])("names the rejected upload and its cause for %j", async (raw, code) => {
+  const result = await analyzeFile(new File([raw], "round-b.json"), f => f.text());
+  expect(result).toMatchObject({ ok: false, error: { fileName: "round-b.json", code } });
+  expect(await analyzeFile(new File(["{"], "private.jsonl"), f => f.text())).toMatchObject({ error: { fileName: "Local file" } });
 });

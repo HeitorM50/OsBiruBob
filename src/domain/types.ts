@@ -735,3 +735,84 @@ export interface ToolCatalogEntry {
   purpose: string;
   essential?: boolean;
 }
+
+// Saved transcripts have neither Bob export metadata nor a cost contract.
+export type TranscriptSource = "claude" | "codex";
+export type SourceSession =
+  | { source: "bob"; session: Session }
+  | { source: TranscriptSource; root: string; cwd: string | null };
+export type SourceReport =
+  | { source: "bob"; report: ObserveReport }
+  | { source: TranscriptSource; report: TranscriptReport };
+
+export interface Position { line: number; block?: number }
+export type Outcome = "success" | "failure" | "unknown";
+export const metrics = ["input", "plainInput", "cacheRead", "cacheCreation", "output", "reasoning", "providerTotal"] as const;
+export type Metric = typeof metrics[number];
+export type Vector = Record<Metric, number | null>;
+export type Issue = "blank" | "unknown" | "encoding" | "malformed" | "truncated" |
+  "oversized" | "invalid" | "invalidCounter" | "unidentified" | "sidechain" | "missingId" | "conflict" |
+  "orphan" | "unfinished" | "decrease" | "subset" | "synthetic" | "overflow" | "unverified";
+export type EventData =
+  | { kind: "metadata"; root: string; cwd: string | null }
+  | { kind: "message" | "boundary" | "activity" }
+  | { kind: "issue"; issue: Issue }
+  | { kind: "model"; model: string | null }
+  | { kind: "response"; id: string | null; request: string | null; model: string | null; usage: Vector; invalidFields: Metric[] }
+  | { kind: "snapshot"; total: Vector; last: Vector; synthetic: boolean; invalidFields: Metric[] }
+  | { kind: "call"; id: string; name: string; args: string | null; response: string | null; custom: boolean }
+  | { kind: "result"; id: string; bytes: number | null; lowerBound: boolean; fingerprint: string; outcome: Outcome; custom: boolean }
+  | { kind: "terminal"; id: string; outcome: Outcome };
+export type TranscriptEvent = EventData & {
+  source: TranscriptSource;
+  at: Position;
+  time: EpochMs | null;
+};
+
+export const publicTools = ["Read", "Edit", "Write", "Bash", "Agent", "Task", "read_file",
+  "exec_command", "shell_command", "write_stdin", "apply_patch", "other"] as const;
+export type PublicTool = typeof publicTools[number];
+export interface CallFact {
+  readonly at: Position;
+  readonly result: Position | null;
+  readonly terminal: Position | null;
+  readonly tool: PublicTool;
+  readonly identity: number;
+  readonly custom: boolean;
+  readonly selection: number | null;
+  readonly response: number | null;
+  readonly epoch: number;
+  /** Increases after activity that may have changed a file outside a call. */
+  readonly changes: number;
+  readonly outcome: Outcome;
+  readonly bytes: number | null;
+  readonly lowerBound: boolean;
+}
+export interface Sample {
+  readonly at: Position;
+  readonly epoch: number;
+  readonly model: number | null;
+  readonly input: number | null;
+  readonly cacheRead: number | null;
+  readonly positions: Partial<Record<Metric, Position>>;
+}
+export interface Measure {
+  total: number | null;
+  subtotal: number | null;
+  contributors: number;
+  eligible: number;
+  reason: "missing" | "incomplete" | "invalid" | "overflow" | null;
+}
+export interface TranscriptReport {
+  readonly source: TranscriptSource;
+  readonly status: "complete" | "partial";
+  readonly usage: Record<Metric, Measure>;
+  readonly counts: Readonly<Partial<Record<Issue, number>>>;
+  readonly warnings: readonly { issue: Issue; line: number }[];
+  readonly calls: readonly CallFact[];
+  readonly samples: readonly Sample[];
+  readonly responses: number;
+  readonly advances: number;
+  readonly verifiedRequests: number;
+  readonly lines: number;
+}
