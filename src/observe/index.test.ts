@@ -45,7 +45,9 @@ function getBaselineBreakdown(): ContextBreakdown {
   const content = readFixture("benchmark/rodada-a.json");
   const result = parseSession(content);
   if (!result.ok) throw new Error("Fixture parse failed: " + result.error.message);
-  return result.value.tasks[0].task.costs.contextWindowBreakdown;
+  const breakdown = result.value.tasks[0].task.costs.contextWindowBreakdown;
+  if (!breakdown) throw new Error("Expected baseline breakdown");
+  return breakdown;
 }
 
 /** Minimal valid ContextBreakdown builder for synthetic test cases. */
@@ -281,6 +283,7 @@ describe("buildContextSummary — forward-compatibility: future numeric field", 
     const parsed = parseSession(JSON.stringify(raw));
     if (!parsed.ok) throw new Error("Fixture parse failed: " + parsed.error.message);
     const bd = parsed.value.tasks[0].task.costs.contextWindowBreakdown;
+    if (!bd) throw new Error("Expected extended breakdown");
     const summary = buildContextSummary(bd);
 
     // The future field must pass through
@@ -321,16 +324,16 @@ describe("breakdownSumDelta — sum validation", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Test 11 — Regression: loadedSkills defaults to [] when absent in export
+// Test 11 — Regression: loadedSkills stays null when absent in export
 // ---------------------------------------------------------------------------
 
 describe("buildContextSummary — regression: loadedSkills absent", () => {
-  it("loadedSkills is [] when bd.loadedSkills is undefined", () => {
+  it("loadedSkills is null when bd.loadedSkills is undefined", () => {
     const bd = makeBreakdown({});
     // Ensure loadedSkills is not present
     delete (bd as unknown as Record<string, unknown>)["loadedSkills"];
     const summary = buildContextSummary(bd);
-    expect(summary.loadedSkills).toEqual([]);
+    expect(summary.loadedSkills).toBeNull();
   });
 
   it("loadedSkills is preserved when bd.loadedSkills is populated", () => {

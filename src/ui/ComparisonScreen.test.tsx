@@ -239,3 +239,39 @@ describe("ComparisonScreen", () => {
     expect(screen.queryByText(/0 tokens of fixed overhead/)).toBeNull();
   });
 });
+
+it("keeps the eligible Skill value without a trend for the missing list", () => {
+  const a = structuredClone(reportA);
+  a.tasks[0].context!.loadedSkills = null;
+  renderComparison(compare(a, reportB));
+  const row = screen.getByText("Undeclared skill overhead").closest("tr")!;
+  expect(row.textContent).toContain("unavailable");
+  expect(row.textContent).toContain("826 tokens");
+  expect(row.textContent).toContain("not measured");
+  expect(row.textContent).not.toMatch(/%|↑|↓/);
+  expect(screen.getByText(/explicitly empty loadedSkills/)).toBeTruthy();
+});
+
+it("avoids partial overhead in the preview, headline and highlights", () => {
+  const a = structuredClone(reportA);
+  a.tasks.push({ ...a.tasks[0], taskId: "second", context: null });
+  const { unmount } = render(
+    <ComparisonScreen comparison={null} roundA={a} onAddRoundB={vi.fn()} onViewPrescriptions={vi.fn()} />
+  );
+  expect(screen.getByText(/fixed overhead unavailable/)).toBeTruthy();
+  unmount();
+  renderComparison(compare(a, reportB));
+  expect(screen.getByRole("heading", { name: /Fixed overhead unavailable/ })).toBeTruthy();
+  const card = screen.getByLabelText("Comparison highlights").firstElementChild!;
+  expect(card.textContent).toContain("not measured");
+  expect(card.textContent).not.toMatch(/%|↑|↓|→|improvement|regression/);
+  expect(screen.getByText("Conversation tokens").closest("tr")!.textContent).toContain("not measured");
+});
+
+it("keeps manual verification visible when approvals cannot be checked", () => {
+  const a = structuredClone(reportA);
+  a.tasks[0].approval = null;
+  renderComparison(compare(a, reportB));
+  expect(screen.getByRole("alert").textContent).toMatch(/cannot verify allowedPermissions/i);
+  expect(screen.getByText(/Requires manual verification/)).toBeTruthy();
+});

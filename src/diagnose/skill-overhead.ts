@@ -10,28 +10,33 @@
  *   on which Skills the user disables in Settings -> Skills.
  */
 
-import type { DiagnoseResult, Finding, ObserveReport } from "../domain/types";
+import type { FullDiagnosis, Finding, ObserveReport } from "../domain/types";
 
 export const SKILL_LOADED_SKILLS_UNAVAILABLE_PREFIX =
   "skill-overhead: loadedSkills unavailable for task ";
 
 export function detectSkillOverheadWithStatus(
   report: ObserveReport
-): DiagnoseResult {
+): FullDiagnosis {
   const findings: Finding[] = [];
+  const blockers: FullDiagnosis["blockers"] = [];
   const unavailableMetrics: string[] = [];
 
   for (let taskIndex = 0; taskIndex < report.tasks.length; taskIndex++) {
     const task = report.tasks[taskIndex];
     // I-5: subtasks are excluded from session-level diagnostics/prescriptions.
     if (task.isSubtask || task.parentId !== null) continue;
-    if (task.context === null) continue;
+    if (task.context === null) {
+      blockers.push({ taskId: task.taskId, kind: "skill-overhead", reason: "context" });
+      continue;
+    }
 
     const skillTokens = task.context.breakdown.skills;
     const loadedSkills = task.context.loadedSkills;
 
     // I-6: absent loadedSkills is unavailable, never treated as "none loaded".
     if (!Array.isArray(loadedSkills)) {
+      blockers.push({ taskId: task.taskId, kind: "skill-overhead", reason: "loadedSkills" });
       unavailableMetrics.push(
         `${SKILL_LOADED_SKILLS_UNAVAILABLE_PREFIX}${task.taskId}`
       );
@@ -83,7 +88,7 @@ export function detectSkillOverheadWithStatus(
     });
   }
 
-  return { findings, unavailableMetrics };
+  return { findings, unavailableMetrics, blockers };
 }
 
 export function detectSkillOverhead(report: ObserveReport): Finding[] {

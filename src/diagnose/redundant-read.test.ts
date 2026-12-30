@@ -282,9 +282,7 @@ describe("detectRedundantReads", () => {
     }
   });
 
-  test("limitação documentada: execute_command entre leituras não reinicia o segmento", () => {
-    // execute_command fica fora da lista de mutadores porque não dá para inferir
-    // com segurança quais arquivos um comando arbitrário de shell altera.
+  test("execute_command entre leituras reinicia o segmento", () => {
     const toolCalls: ToolCallRecord[] = [
       createReadCall("read_file", "src/generated.ts", 0),
       createCommandCall("npm run codegen", 1),
@@ -292,8 +290,41 @@ describe("detectRedundantReads", () => {
     ];
 
     const findings = detectRedundantReads(createReport(toolCalls));
-    expect(findings).toHaveLength(1);
-    expect(findings[0].evidence.turnIndices).toEqual([0, 2]);
+    expect(findings).toHaveLength(0);
+  });
+
+  test.each([0, 1, 2])("comando no turno %i interrompe arquivos e diretórios", (turn) => {
+    for (const command of [
+      createCommandCall("echo hello", turn),
+      { ...createCommandCall("generator", turn), isError: true },
+      { ...createCommandCall("", turn), arguments: {}, resultMessageId: null },
+    ]) {
+      const reads = (index: number) => [
+        createReadCall("read_file", "src/file", index),
+        createReadCall("list_files", "src", index, true),
+        createReadCall("list_files", "src", index, false),
+      ];
+      expect(detectRedundantReads(createReport([...reads(0), command, ...reads(2)]))).toEqual([]);
+    }
+  });
+
+  test("preserva duas sequências independentes sem contar o intervalo incerto", () => {
+    const read = (turn: number) => createReadCall("read_file", "private-target", turn);
+    const report = createReport([read(0), read(1), createCommandCall("private-command", 2), read(3), read(4), read(5)]);
+    const findings = detectRedundantReads(report);
+    expect(findings.map(f => f.evidence.turnIndices)).toEqual([[0, 1], [3, 4, 5]]);
+    expect(findings.map(f => f.tokenImpact)).toEqual([500, 1000]);
+    expect(new Set(findings.map(f => f.id)).size).toBe(2);
+    for (const { evidence, ...publicFields } of findings) {
+      expect(evidence.redactable).toBe(true);
+      expect(JSON.stringify(publicFields)).not.toContain("private-");
+    }
+  });
+
+  test("comando de outra raiz não afeta a leitura", () => {
+    const report = createReport([createReadCall("read_file", "x", 0), createReadCall("read_file", "./x", 2)]);
+    report.tasks.push({ ...report.tasks[0], taskId: "other", toolCalls: [createCommandCall("generator", 1)] });
+    expect(detectRedundantReads(report)).toHaveLength(1);
   });
 
   test("list_files reinicia o segmento quando um arquivo é escrito dentro do diretório", () => {

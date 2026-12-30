@@ -6,10 +6,11 @@
  * `.bob/custom_modes.yaml` prescription using ONLY valid IBM Bob tool groups.
  *
  * Pure, browser-safe, zero external YAML dependencies, no I/O, no rounding.
- * Allowed imports: src/domain/types.ts, ./determinism.
+ * Allowed imports: src/domain/types.ts, ./determinism, ./overhead.
  */
 
 import type { BobToolGroup, EpochMs, Finding, Prescription } from "../domain/types";
+import { parseSkillFinding } from "./overhead";
 import { prescriptionId } from "./determinism";
 
 /** Canonical order of valid IBM Bob custom-mode tool groups. */
@@ -143,7 +144,7 @@ export function prescribeCustomMode(findings: readonly Finding[]): Prescription[
       .filter((f) => f.kind === "mcp-candidate")
       .sort((a, b) => a.id.localeCompare(b.id));
     const skillFindings = taskFindings
-      .filter((f) => f.kind === "skill-overhead" && !f.evidence.redactable)
+      .filter((f) => parseSkillFinding(f) !== null)
       .sort((a, b) => a.id.localeCompare(b.id));
 
     const retainedFromMetric = extractValidBobGroups(
@@ -211,7 +212,9 @@ export function prescribeCustomMode(findings: readonly Finding[]): Prescription[
       );
     }
     rationaleParts.push(
-      "Bob configures tools by group, not individually; token savings are estimated by group rather than individually measured."
+      primaryUnused.metric.tokenImpactEstimate === null
+        ? estimationBasis
+        : "Bob configures tools by group. Savings are estimated for each group."
     );
 
     result.push({

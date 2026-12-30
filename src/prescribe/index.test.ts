@@ -146,7 +146,7 @@ describe("prescribeAgentsMd", () => {
 
     expect(markdown).toContain("This repo uses `docker` from the shell (2 shell commands observed)");
     expect(markdown).toContain("Docker MCP Server");
-    expect(markdown).toContain("1 file re-read in 2 extra turns");
+    expect(markdown).toContain("1 re-read segment across 2 extra turns");
     expect(markdown).toContain("When `execute_command` fails");
     expect(markdown).toContain("1 retry chain, 2 attempts");
     expect(markdown).toContain("2 loaded tools stayed idle");
@@ -183,7 +183,8 @@ describe("prescribeAgentsMd", () => {
       ]).content ?? "";
 
     expect(markdown).toContain("(2 retry chains, 5 attempts). <!-- hindsight: retry-after-error ×2 -->");
-    expect(markdown).toContain("2 files re-read in 4 extra turns");
+    expect(markdown).toContain("2 re-read segments across 4 extra turns");
+    expect(markdown).toContain("a command may have changed");
     expect(markdown).toContain("<!-- hindsight: redundant-read ×2 -->");
   });
 

@@ -31,6 +31,7 @@
 }
 
 .lead {
+  overflow-wrap: anywhere;
   margin: 12px 0 0;
   font-size: 15px;
   line-height: 1.6;
@@ -40,6 +41,7 @@
 /* ── Tabs ─────────────────────────────────────────────────────────── */
 
 .tablist {
+  margin-top: 16px;
   display: flex;
   gap: 0;
   border-bottom: 2px solid var(--line2, #dcdfe3);
@@ -90,6 +92,7 @@
 /* ── Cards / Panels ───────────────────────────────────────────────── */
 
 .panel {
+  overflow-wrap: anywhere;
   background: var(--panel, #fff);
   border: 1px solid var(--line2, #dcdfe3);
   border-radius: 8px;

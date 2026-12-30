@@ -8,24 +8,15 @@
  * Forbidden imports: prescribe, compare, CLI/UI.
  */
 
-import type { DiagnoseResult, Finding, ObserveReport } from "../domain/types";
+import type { FullDiagnosis, Finding, ObserveReport } from "../domain/types";
 import { loadMcpCatalog, loadToolCatalog } from "../catalog";
 import { detectUnusedTools } from "./detectors/unused-tool";
 import { detectProjectRulesAbsent } from "./project-rules-absent";
 import { detectRetryAfterError } from "./retry-after-error";
 import { detectRedundantReads } from "./redundant-read";
-import { detectSkillOverhead } from "./skill-overhead";
+import { detectSkillOverheadWithStatus } from "./skill-overhead";
 import { detectHumanIntervention } from "./human-intervention";
 import { detectMcpCandidates } from "./mcp-candidate";
-
-/** Standard detectors — each takes only an ObserveReport and returns Finding[]. */
-const DETECTORS: ReadonlyArray<(report: ObserveReport) => Finding[]> = [
-  detectProjectRulesAbsent,
-  detectRetryAfterError,
-  detectRedundantReads,
-  detectSkillOverhead,
-  detectHumanIntervention,
-];
 
 export interface DiagnoseCatalogOverrides {
   mcp?: unknown;
@@ -40,13 +31,15 @@ export interface DiagnoseCatalogOverrides {
 export function diagnoseWithCatalogs(
   report: ObserveReport,
   overrides: DiagnoseCatalogOverrides = {}
-): DiagnoseResult {
-  const findings: Finding[] = [];
-  const unavailableMetrics: string[] = [];
-  for (const detector of DETECTORS) {
-    const result = detector(report);
-    findings.push(...result);
-  }
+): FullDiagnosis {
+  const findings = [
+    ...detectProjectRulesAbsent(report),
+    ...detectRetryAfterError(report),
+    ...detectRedundantReads(report),
+  ];
+  const skills = detectSkillOverheadWithStatus(report);
+  const { unavailableMetrics, blockers } = skills;
+  findings.push(...skills.findings, ...detectHumanIntervention(report));
 
   const mcpCatalog = Object.prototype.hasOwnProperty.call(overrides, "mcp")
     ? loadMcpCatalog(overrides.mcp)
@@ -68,7 +61,23 @@ export function diagnoseWithCatalogs(
     unavailableMetrics.push(toolCatalog.reason);
   }
 
-  return { findings, unavailableMetrics };
+  for (const { taskId, isSubtask, parentId, context, toolInventory } of report.tasks) {
+    if (isSubtask || parentId !== null) continue;
+    if (context === null) {
+      blockers.push({ taskId, kind: "project-rules-absent", reason: "context" });
+    }
+    if (toolInventory === null || !toolCatalog.ok) {
+      blockers.push({
+        taskId,
+        kind: "unused-tool",
+        reason: toolInventory === null ? "toolInventory" : "toolCatalog",
+      });
+    }
+    if (!mcpCatalog.ok) {
+      blockers.push({ taskId, kind: "mcp-candidate", reason: "mcpCatalog" });
+    }
+  }
+  return { findings, unavailableMetrics, blockers };
 }
 
 /** Backward-compatible finding-only diagnostic pipeline. */

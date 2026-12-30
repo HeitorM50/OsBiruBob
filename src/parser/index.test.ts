@@ -88,6 +88,7 @@ describe("parseSession — fixtures/sample-export.json (baseline copy)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const bd = result.value.tasks[0].task.costs.contextWindowBreakdown;
+    if (!bd) throw new Error("Expected baseline breakdown");
     expect(bd.total).toBe(10439);
     expect(bd.reportedTotal).toBe(17584);
     expect(bd.breakdown.projectRules).toBe(0);
@@ -632,4 +633,24 @@ describe("parseSession — multi-task export shapes", () => {
     expect(result.value.tasks).toHaveLength(2);
     expect(result.value.tasks[1].task.parentId).toBe("t-parent");
   });
+});
+
+describe("invalid skill evidence", () => {
+  it.each([null, "private", [{ name: "private" }], [{ tokens: 2 }], [false], undefined])(
+    "rejects malformed lists or missing required numeric cost (case %#)", (list) => {
+      const raw = JSON.parse(readFixture("fixtures/sample-export.json")) as {
+        tasks: { task: { costs: { contextWindowBreakdown: {
+          loadedSkills: unknown; breakdown: { skills?: number };
+        } } } }[];
+      };
+      const context = raw.tasks[0].task.costs.contextWindowBreakdown;
+      if (list === undefined) delete context.breakdown.skills;
+      else context.loadedSkills = list;
+      const result = parseSession(JSON.stringify(raw));
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error.message).toMatch(/loadedSkills|breakdown.skills/);
+      expect(result.error.message).not.toContain("private");
+    }
+  );
 });

@@ -414,3 +414,67 @@ describe("compare — missing contextWindowBreakdown (absence is not zero)", () 
     expect(result.metrics.fixedOverheadDelta).toBeNull();
   });
 });
+
+it("attributes Skills only for complete rounds with explicitly empty lists", () => {
+  const a = makeReport({ rootTaskCount: 2 });
+  const b = structuredClone(a);
+  b.tasks[0].context!.breakdown.skills = 4;
+  for (const list of [null, ["one"]]) {
+    a.tasks[1].context!.loadedSkills = list;
+    const forward = compare(a, b).metrics;
+    expect(forward).not.toHaveProperty("skillTokensA");
+    expect(forward.skillTokensB).toBe(4);
+    expect(forward).not.toHaveProperty("skillTokensDelta");
+    const reverse = compare(b, a).metrics;
+    expect(reverse.skillTokensA).toBe(4);
+    expect(reverse).not.toHaveProperty("skillTokensB");
+  }
+  a.tasks[1].context!.loadedSkills = [];
+  a.tasks.push({ ...a.tasks[0], taskId: "child", parentId: "task-0", isSubtask: true, context: null });
+  expect(compare(a, b).metrics).toMatchObject({ skillTokensA: 0, skillTokensDelta: 4 });
+});
+
+describe("incomplete root coverage", () => {
+  it.each([0, 2])("never substitutes partial sums with %i roots", (rootTaskCount) => {
+    const a = makeReport({ rootTaskCount, projectRules: 7 });
+    const b = makeReport({ rootTaskCount: 2, projectRules: 4 });
+    if (rootTaskCount) a.tasks[1].context = null;
+    const { metrics } = compare(a, b);
+    expect(metrics).toMatchObject({
+      fixedOverheadA: null, fixedOverheadB: 2000, fixedOverheadDelta: null,
+      conversationTokensA: null, conversationTokensB: 2000, conversationTokensDelta: null,
+      projectRulesTokensB: 8, skillTokensB: 0, contextTokensA: rootTaskCount * 2000,
+      costA: a.totals.cost,
+    });
+    for (const key of ["projectRulesTokensA", "projectRulesTokensDelta", "skillTokensA", "skillTokensDelta"]) {
+      expect(metrics).not.toHaveProperty(key);
+    }
+    const reverse = compare(b, a).metrics;
+    expect(reverse.conversationTokensB).toBeNull();
+    expect(reverse).not.toHaveProperty("projectRulesTokensB");
+  });
+
+  it("does not certify missing approvals as empty sets", () => {
+    const a = makeReport({ allowedPermissions: [] });
+    const b = makeReport({ allowedPermissions: [] });
+    expect(compare(a, b).valid).toBe(true);
+    a.tasks[0].approval = null;
+    for (const result of [compare(a, b), compare(b, a), compare(a, a)]) {
+      expect(result.valid).toBe(false);
+      expect(result.invalidReason).toMatch(/cannot verify allowedPermissions/i);
+      expect(result.metrics.fixedOverheadDelta).toBe(0);
+    }
+    expect(compare(a, makeReport({ rootTaskCount: 2 })).invalidReason).toMatch(/count differs/);
+  });
+
+  it("uses the last available approval, ignoring subtasks and stripped roots", () => {
+    const a = makeReport({ rootTaskCount: 3 });
+    const b = structuredClone(a);
+    a.tasks[1].approval!.allowedPermissions = [];
+    a.tasks[2].approval = null;
+    a.tasks.push({ ...b.tasks[2], parentId: "task-1", isSubtask: true });
+    expect(compare(a, b).valid).toBe(false);
+    b.tasks[2].approval!.allowedPermissions = [];
+    expect(compare(a, b).valid).toBe(true);
+  });
+});

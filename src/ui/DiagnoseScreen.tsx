@@ -2,19 +2,22 @@
  * DiagnoseScreen — unified step 2 of Load → Diagnose → Fix → Compare.
  *
  * Combines the former Diagnosis (context window) and Findings screens into
- * three ordered parts with zero duplication:
+ * four ordered parts with zero duplication:
  *  1. Summary row: fixed overhead, conversation, reported context & pressure
  *  2. Context composition stacked bar + legend
- *  3. Findings grouped by type, each with a "See fix →" link to its prescription
+ *  3. Tools used from the selected inventory
+ *  4. Findings grouped by type, each with a "See fix →" link to its prescription
  */
 
 import React, { useId } from "react";
 import type {
   ContextSummary,
+  DiagnosticBlocker,
   Finding,
   Prescription,
   TaskReport,
 } from "../domain/types";
+import { displayToolName } from "../domain/identifier";
 import ContextWindowScreen from "./ContextWindowScreen";
 import { FindingsScreen } from "./FindingsScreen";
 import { formatTokens } from "./format";
@@ -24,6 +27,7 @@ import styles from "./DiagnoseScreen.module.css";
 export interface DiagnoseScreenProps {
   context: ContextSummary | null;
   findings: readonly Finding[];
+  blockers: readonly DiagnosticBlocker[];
   prescriptions: readonly Prescription[];
   onNavigateToPrescription: (prescriptionId: string) => void;
   focusedFindingId?: string | null;
@@ -40,6 +44,7 @@ export interface DiagnoseScreenProps {
 export function DiagnoseScreen({
   context,
   findings,
+  blockers,
   prescriptions,
   onNavigateToPrescription,
   focusedFindingId = null,
@@ -54,6 +59,15 @@ export function DiagnoseScreen({
   const hasMultipleTasks =
     tasks !== undefined && tasks.length > 1 && onSelectTaskIndex !== undefined;
 
+  if (tasks?.length === 0) {
+    return (
+      <main className={styles.screen} data-testid="diagnose-screen">
+        <h1 className={styles.heading}>No root task available</h1>
+      </main>
+    );
+  }
+
+  const used = tasks?.[selectedTaskIndex]?.toolInventory?.used;
   const heading =
     context !== null
       ? `${formatTokens(context.fixedOverhead)} of fixed overhead before work begins`
@@ -121,8 +135,26 @@ export function DiagnoseScreen({
         </section>
       )}
 
+      <section className={styles.inventory} aria-labelledby="inventory-title">
+        <h2 id="inventory-title">
+          Tools used from inventory{used && <span> ({used.length})</span>}
+        </h2>
+        {!used ? (
+          <p>Tool inventory unavailable</p>
+        ) : used.length === 0 ? (
+          <p>No tools from this inventory were called</p>
+        ) : (
+          <ul aria-label="Tools used from inventory">
+            {used.map((name) => (
+              <li key={name}><code>{displayToolName(name)}</code></li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       <FindingsScreen
         findings={findings}
+        blockers={blockers}
         prescriptions={prescriptions}
         onNavigateToPrescription={onNavigateToPrescription}
         focusedFindingId={focusedFindingId}

@@ -380,3 +380,12 @@ describe("prescribeOverheadReduction — baseline integration", () => {
     expect(result.filter((item) => item.kind === "disable-skill")).toHaveLength(1);
   });
 });
+
+it("keeps unsafe idle names out of tool instructions", () => {
+  const actions = prescribeOverheadReduction([unusedFinding([
+    { name: "unsafe/one", group: "other" },
+    { name: "<unsafe>", group: "other" },
+  ])]);
+  expect(actions[0].tools?.map(t => t.name)).toEqual(["[REDACTED]", "[REDACTED]"]);
+  expect(actions[0].content).not.toContain("unsafe");
+});

@@ -12,6 +12,7 @@ import type {
   PrescribedToolSummary,
   Prescription,
 } from "../domain/types";
+import { displayToolName } from "../domain/identifier";
 import { prescriptionId } from "./determinism";
 
 const BOB_TOOL_GROUPS: ReadonlySet<BobToolGroup> = new Set([
@@ -189,7 +190,7 @@ function parseUnusedToolFinding(finding: Finding): ParsedUnusedToolFinding | nul
   };
 }
 
-function parseSkillFinding(finding: Finding): ParsedSkillFinding | null {
+export function parseSkillFinding(finding: Finding): ParsedSkillFinding | null {
   if (finding.kind !== "skill-overhead" || finding.evidence.redactable) return null;
 
   const skillTokens = finding.metric.skillTokens;
@@ -218,7 +219,7 @@ function retainedRationale(
   if (retainedEssential.length > 0) {
     notes.push(
       `Protected essential tools retained: ${retainedEssential
-        .map((tool) => tool.name)
+        .map((tool) => displayToolName(tool.name))
         .join(", ")}.`
     );
   }
@@ -230,7 +231,7 @@ function retainedRationale(
   return notes.length > 0 ? ` ${notes.join(" ")}` : "";
 }
 
-function formatToolLine(tool: IdleToolMetric): string {
+function formatToolLine(tool: PrescribedToolSummary): string {
   return tool.purpose ? `- ${tool.name}: ${tool.purpose}` : `- ${tool.name}`;
 }
 
@@ -278,12 +279,13 @@ function toolPrescriptions(parsed: ParsedUnusedToolFinding): Prescription[] {
     const estimatedTokenSaving = groupSavings.get(group);
     const bobGroup = isBobGroup(group);
 
-    const toolList = tools.map(formatToolLine).join("\n");
     const structuredTools: PrescribedToolSummary[] = tools.map((tool) => ({
-      name: tool.name,
+      name: displayToolName(tool.name),
       group: tool.group,
       purpose: tool.purpose,
     }));
+
+    const toolList = structuredTools.map(formatToolLine).join("\n");
 
     const steps = bobGroup
       ? [
@@ -321,10 +323,12 @@ function toolPrescriptions(parsed: ParsedUnusedToolFinding): Prescription[] {
       rationale:
         (bobGroup
           ? `Bob tool group '${group}' had no tool calls and contains no protected essential tools in the analyzed session. ` +
-            "Potential token savings are estimated by Bob group, not individually measured. " +
-            `Basis: ${parsed.estimationBasis}`
+            (estimatedTokenSaving === undefined
+              ? parsed.estimationBasis
+              : `Potential token savings are estimated by Bob group. Basis: ${parsed.estimationBasis}`)
           : "These tools were unused in the analyzed session but do not belong to a configurable Bob custom-mode group; " +
-            "no per-group token saving is estimated for them.") +
+            "no per-group token saving is estimated for them." +
+            (parsed.finding.metric.tokenImpactEstimate === null ? ` ${parsed.estimationBasis}` : "")) +
         retainedRationale(parsed.retainedEssential, parsed.retainedBobGroups),
       ...(estimatedTokenSaving === undefined
         ? {}

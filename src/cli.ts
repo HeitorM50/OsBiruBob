@@ -21,6 +21,7 @@ import { parseSession } from "./parser/index";
 import { observe } from "./observe/index";
 import { toPublicReport } from "./observe/public-report";
 import { diagnoseWithCatalogs } from "./diagnose/index";
+import { displayToolName } from "./domain/identifier";
 import { compare } from "./compare/index";
 import type { ObserveReport, Comparison } from "./domain/types";
 
@@ -114,7 +115,7 @@ function parseArgs(argv: string[]): {
  * No sensitive fields (message content, tool arguments, task title, paths) are
  * included in the output.
  */
-function formatReport(report: ObserveReport): string {
+export function formatReport(report: ObserveReport): string {
   const lines: string[] = [];
   const diagnosis = diagnoseWithCatalogs(report);
 
@@ -169,9 +170,11 @@ function formatReport(report: ObserveReport): string {
       const inv = task.toolInventory;
       const idleRatioPct = inv.idleRatio !== null ? `${(inv.idleRatio * 100).toFixed(1)}%` : "n/a";
       lines.push(`    Available  ${inv.available.length}`);
-      lines.push(`    Used       ${inv.used.length}  (${inv.used.join(", ")})`);
+      lines.push(`    Used       ${inv.used.length}  (${inv.used.map(displayToolName).join(", ")})`);
       lines.push(`    Idle       ${inv.idle.length}  (idle ratio: ${idleRatioPct})`);
-      lines.push(`    Tool defs  ${inv.toolDefinitionTokens} tokens`);
+      lines.push(inv.toolDefinitionTokens === null
+        ? "    Tool defs  unavailable"
+        : `    Tool defs  ${inv.toolDefinitionTokens} tokens`);
       if (inv.estimatedTokensPerTool !== null) {
         lines.push(`    Est. tokens/tool  ${inv.estimatedTokensPerTool} (estimate)`);
       }

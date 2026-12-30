@@ -13,12 +13,13 @@
  *   - externalCommands[].raw
  *   - humanInterventions[].content
  *
- * Allowed imports: src/domain/types.ts only.
+ * Allowed imports: src/domain/ only.
  * Forbidden imports: diagnose, prescribe, compare, CLI/UI, parser.
  * Forbidden Node APIs: fs, path, process, os.
  * Forbidden network: fetch, XMLHttpRequest.
  */
 
+import { displayToolName } from "../domain/identifier";
 import type {
   ObserveReport,
   TaskReport,
@@ -90,6 +91,12 @@ function redactTaskReport(task: TaskReport): PublicTaskReport {
     ...task,
     title: "[REDACTED]",
     toolCalls: task.toolCalls.map(redactToolCallRecord),
+    toolInventory: task.toolInventory && {
+      ...task.toolInventory,
+      available: task.toolInventory.available.map(displayToolName),
+      used: task.toolInventory.used.map(displayToolName),
+      idle: task.toolInventory.idle.map(displayToolName),
+    },
     externalCommands: task.externalCommands.map(redactExternalCommand),
     humanInterventions: task.humanInterventions.map(redactHumanIntervention),
   };
@@ -98,6 +105,7 @@ function redactTaskReport(task: TaskReport): PublicTaskReport {
 function redactToolCallRecord(rec: ToolCallRecord): PublicToolCallRecord {
   return {
     ...rec,
+    name: displayToolName(rec.name),
     arguments: "[REDACTED]",
     errorMessage: rec.errorMessage === null ? null : "[REDACTED]",
   };

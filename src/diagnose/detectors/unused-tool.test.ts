@@ -278,7 +278,8 @@ describe("detectUnusedTools — unknown tool fallback", () => {
         essential: false,
       },
     ]);
-    expect(finding.tokenImpact).toBeUndefined();
+    expect(finding).not.toHaveProperty("tokenImpact");
+    expect(finding.estimationBasis).toContain("no configurable Bob tool group");
     expect(JSON.stringify(finding)).not.toContain("outros");
   });
 });

@@ -1,6 +1,7 @@
 import { readFileSync } from "fs";
 import { resolve } from "path";
 import { describe, expect, it } from "vitest";
+import { prescribeOverheadReduction } from "./overhead";
 import { diagnoseWithCatalogs } from "../diagnose";
 import type { BobToolGroup, Finding } from "../domain/types";
 import { observe } from "../observe";
@@ -158,4 +159,39 @@ describe("prescribeCustomMode", () => {
     expect(prescribeCustomMode([])).toEqual([]);
     expect(prescribeCustomMode([makeMcpFinding()])).toEqual([]);
   });
+});
+
+it("links only measured overhead with an explicitly empty Skill list", () => {
+  const unused = makeUnusedFinding();
+  for (const metric of [{ skillTokens: 1 }, { skillTokens: 1, loadedSkills: ["a"] }, { skillTokens: 0, loadedSkills: [] }]) {
+    const skill = makeUnusedFinding({ id: "skill", kind: "skill-overhead", metric });
+    const [mode] = prescribeCustomMode([unused, skill]);
+    expect(mode.findingIds).toEqual([unused.id]);
+    expect(mode.rationale).toContain("unused Bob groups");
+    expect(mode.rationale).not.toContain("undeclared Skill");
+  }
+});
+
+it.each([null, 0])("retains group actions but only estimates from known cost (%s)", (cost) => {
+  const report = loadBaseline();
+  const inventory = report.tasks[0].toolInventory!;
+  inventory.toolDefinitionTokens = cost;
+  inventory.estimatedTokensPerTool = cost;
+  const findings = diagnoseWithCatalogs(report).findings.filter(f => f.kind === "unused-tool");
+  expect(findings[0].metric.tokenImpactEstimate).toBe(cost);
+  expect(findings[0].tokenImpact).toBe(cost ?? undefined);
+  const actions = [...prescribeCustomMode(findings), ...prescribeOverheadReduction(findings)];
+  expect(actions.some(p => p.kind === "custom-mode")).toBe(true);
+  expect(actions.some(p => p.tools?.some(t => t.name === "use_skill"))).toBe(true);
+  if (cost === null) {
+    expect(findings[0].estimationBasis).toContain("Estimate unavailable");
+    for (const action of actions) {
+      expect(action).not.toHaveProperty("estimatedTokenSaving");
+      expect(action).not.toHaveProperty("isEstimate");
+      expect(action.rationale).toContain("Estimate unavailable");
+    }
+  } else {
+    expect(actions[0].estimatedTokenSaving).toBe(0);
+    expect(actions[0].isEstimate).toBe(true);
+  }
 });

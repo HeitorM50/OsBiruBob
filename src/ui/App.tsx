@@ -316,16 +316,10 @@ export default function App({
     ];
   }, [selectedAnalysis]);
 
-  const diagnoseFindings = useMemo(() => {
-    if (!selectedAnalysis) return [];
-    if (rootTasks.length <= 1 || !selectedTask) {
-      return selectedAnalysis.diagnosis.findings;
-    }
-    const rootTaskIdSet = new Set(rootTasks.map((t) => t.taskId));
-    return selectedAnalysis.diagnosis.findings.filter(
-      (f) => f.taskId === selectedTask.taskId || !rootTaskIdSet.has(f.taskId)
-    );
-  }, [selectedAnalysis, rootTasks, selectedTask]);
+  const diagnoseFindings = selectedAnalysis?.diagnosis.findings.filter(
+    (finding) => finding.taskId === selectedTask?.taskId
+  ) ?? [];
+  const blockers = selectedAnalysis?.diagnosis.blockers ?? [];
 
   const comparison = useMemo(
     () =>
@@ -424,6 +418,7 @@ export default function App({
         <DiagnoseScreen
           context={selectedTask?.context ?? null}
           findings={diagnoseFindings}
+          blockers={blockers.filter((item) => item.taskId === selectedTask?.taskId)}
           prescriptions={prescriptions}
           onNavigateToPrescription={navigateToPrescription}
           focusedFindingId={focusedFindingId}
@@ -442,6 +437,8 @@ export default function App({
           <PrescriptionScreen
             prescriptions={prescriptions}
             findings={selectedAnalysis.diagnosis.findings}
+            blockers={blockers}
+            rootTaskIds={rootTasks.map((task) => task.taskId)}
             existingAgentsMd={null}
             onNavigateToFinding={navigateToFinding}
             focusedPrescriptionId={focusedPrescriptionId}

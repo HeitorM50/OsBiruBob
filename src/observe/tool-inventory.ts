@@ -5,12 +5,13 @@
  * availableTools list and the set of tool names actually called. Emits
  * ObserveAnomaly entries for tools called but not listed in availableTools.
  *
- * Allowed imports: src/domain/types.ts only.
+ * Allowed imports: src/domain/ only.
  * Forbidden imports: diagnose, prescribe, compare, CLI/UI, parser.
  * Forbidden Node APIs: fs, path, process, os.
  * Forbidden network: fetch, XMLHttpRequest.
  */
 
+import { displayToolName } from "../domain/identifier";
 import type {
   Message,
   ToolCallRecord,
@@ -47,7 +48,7 @@ export interface ToolInventoryExtraction {
  * - idle = available − used.
  * - idleRatio = idle.length / available.length; null when available is empty.
  * - estimatedTokensPerTool = toolDefinitionTokens / available.length; null when
- *   available is empty (no division by zero).
+ *   the cost is absent or available is empty (no division by zero).
  * - Tool called but absent from available → ObserveAnomaly "used-tool-not-available"
  *   (one per distinct tool name, first callId).
  * - Input arrays are not mutated.
@@ -61,7 +62,7 @@ export function extractToolInventory(
   taskId: string,
   messages: readonly Message[],
   toolCallRecords: readonly ToolCallRecord[],
-  toolDefinitionTokens: number
+  toolDefinitionTokens: number | null
 ): ToolInventoryExtraction {
   const anomalies: ObserveAnomaly[] = [];
 
@@ -106,7 +107,7 @@ export function extractToolInventory(
           kind: "used-tool-not-available",
           taskId,
           callId: rec.callId,
-          detail: `tool "${rec.name}" was called but is not listed in availableTools`,
+          detail: `tool "${displayToolName(rec.name)}" was called but is not listed in availableTools`,
         });
       }
     }
@@ -117,7 +118,9 @@ export function extractToolInventory(
 
   const idleRatio = available.length > 0 ? idle.length / available.length : null;
   const estimatedTokensPerTool =
-    available.length > 0 ? toolDefinitionTokens / available.length : null;
+    toolDefinitionTokens !== null && available.length > 0
+      ? toolDefinitionTokens / available.length
+      : null;
 
   return {
     inventory: {
