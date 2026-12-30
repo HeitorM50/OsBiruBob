@@ -102,19 +102,20 @@ export default function App({
     setTheme((current) => (current === "light" ? "dark" : "light"));
   }
 
-  // Each step is a separate page, not a section of one long document. Without
-  // this, switching steps while scrolled down keeps the old offset and the new
-  // screen opens on blank space or halfway through its content.
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "auto" });
-  }, [activeScreen]);
-
   const [transcript, setTranscript] = useState<TranscriptSummary | null>(null);
   const errorRef = useRef<HTMLElement>(null);
   const [analyses, setAnalyses] = useState<LoadedAnalysis[]>([]);
   const [errors, setErrors] = useState<InputError[]>([]);
   const [loadingNames, setLoadingNames] = useState<string[]>([]);
   const [dragActive, setDragActive] = useState(false);
+
+  // Each step is a separate page, not a section of one long document. Without
+  // this, switching steps while scrolled down keeps the old offset and the new
+  // screen opens on blank space or halfway through its content.
+  // Replacing the file keeps the step but still opens a new page.
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [activeScreen, transcript, analyses]);
 
   useEffect(() => {
     if (errors.length) errorRef.current?.focus();

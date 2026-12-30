@@ -17,12 +17,14 @@ const titles = {
   "always-failing-tool": "Every recorded attempt failed",
 };
 
+const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
 function detail({ kind, metric: m }: TranscriptFinding) {
   switch (kind) {
     case "cache-interruption": return `Cache reads fell from ${m.previous} to 0 tokens on the same model. The next input had ${m.input} tokens.`;
     case "large-tool-output": return `${m.lowerBound ? "At least " : ""}${m.value} bytes of text returned. The threshold is ${m.threshold} bytes.`;
     case "always-failing-tool": return `${m.value} failures in ${m.attempts} attempts.`;
-    case "retry-after-error": return `${m.value} retries with the same arguments across ${m.attempts} attempts.`;
+    case "retry-after-error": return `${plural(m.value, "retry", "retries")} with the same arguments across ${m.attempts} attempts.`;
     case "redundant-read": return `The same file selection was requested ${m.value + 1} times.`;
   }
 }
@@ -39,14 +41,14 @@ export function TranscriptScreen({ report, replace }: { report: TranscriptSummar
         </div>
         <div role="status" className={styles.readiness}>
           <strong>{report.status === "partial" ? "Partial results" : "Analysis complete"}</strong>
-          {" · "}{report.lines} lines · {report.attempts} tool calls · {report.findings.length} findings
-          {report.verifiedRequests !== null && <p>{report.verifiedRequests} verified request increments</p>}
+          {" · "}{plural(report.lines, "line")} · {plural(report.attempts, "tool call")} · {plural(report.findings.length, "finding")}
+          {report.verifiedRequests !== null && <p>{plural(report.verifiedRequests, "verified request increment")}</p>}
           {(report.counts.sidechain || report.counts.unknown) && (
-            <p>Skipped {report.counts.sidechain ?? 0} sidechain records and {report.counts.unknown ?? 0} unknown records.</p>
+            <p>Skipped {plural(report.counts.sidechain ?? 0, "sidechain record")} and {plural(report.counts.unknown ?? 0, "unknown record")}.</p>
           )}
           {report.warnings.length > 0 && (
             <details>
-              <summary>Review {report.warnings.length} warnings</summary>
+              <summary>Review {plural(report.warnings.length, "warning")}</summary>
               <ul>{report.warnings.map((w, i) => <li key={i}>Line {w.line} · {w.issue}</li>)}</ul>
             </details>
           )}

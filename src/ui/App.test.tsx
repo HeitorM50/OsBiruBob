@@ -799,3 +799,17 @@ describe("local JSONL diagnosis", () => {
     expect(document.body.outerHTML).not.toContain(marker);
   });
 });
+
+it("opens a replacement session at the top and counts in the singular", async () => {
+  const scrollTo = vi.fn();
+  vi.stubGlobal("scrollTo", scrollTo);
+  const record = (id: string) => JSON.stringify({ type: "user", sessionId: id, message: { role: "user", content: "x" } });
+  render(<App />);
+  const input = screen.getByLabelText(/Select IBM Bob JSON exports/);
+  fireEvent.change(input, { target: { files: [new File([record("a") + "\n" + record("a")], "a.jsonl")] } });
+  await screen.findByText(/2 lines · 0 tool calls/);
+  scrollTo.mockClear();
+  fireEvent.change(input, { target: { files: [new File([record("b")], "b.jsonl")] } });
+  await screen.findByText(/1 line · 0 tool calls/);
+  expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "auto" });
+});
