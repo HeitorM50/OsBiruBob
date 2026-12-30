@@ -5,7 +5,7 @@ export const lineLimit = 8 * 1024 * 1024;
 export type Reader = () => AsyncIterable<Uint8Array>;
 export class InputError extends Error {
   constructor(readonly code: "bom" | "mixed" | "identity" | "empty" | "invalid" |
-    "child" | "fork" | "provenance" | "limit" | "unreadable" | "bobOnly",
+    "inactive" | "child" | "fork" | "provenance" | "limit" | "unreadable" | "bobOnly",
     readonly line?: number) {
     super(code);
   }
@@ -15,10 +15,14 @@ export class InputError extends Error {
 // Track short top-level keys only. A second value ends the probe immediately.
 export async function bobCandidate(read: Reader): Promise<string | null> {
   let depth = 0, quoted = false, escaped = false, done = false, key = false;
-  let name = "";
+  let name = "", offset = 0;
   const fields = new Set<string>();
   for await (const chunk of read()) {
     for (const byte of chunk) {
+      // A saved Bob export may start with a UTF-8 byte order mark.
+      if (offset < 3 && byte === [239, 187, 191][offset]) { offset++; continue; }
+      if (offset === 1 || offset === 2) return null;
+      offset = 3;
       if (quoted) {
         if (key && name.length < 80) name += String.fromCharCode(byte);
         if (escaped) escaped = false;

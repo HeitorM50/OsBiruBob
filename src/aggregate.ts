@@ -6,7 +6,7 @@ import { InputError } from "./parser/framing";
 export class Scan {
   readonly budget = new Budget(65536);
   readonly files = {
-    accepted: 0, partial: 0, duplicates: 0, rejected: 0, unreadable: 0,
+    accepted: 0, partial: 0, duplicates: 0, rejected: 0, unreadable: 0, inactive: 0, protected: 0,
     child: 0, sidechainRecords: 0, skippedDirectories: 0, fork: 0, provenance: 0, links: 0, limited: 0, missingProject: 0,
   };
   exhausted = false;
@@ -22,6 +22,8 @@ export class Scan {
     if (!(error instanceof InputError)) this.files.unreadable++;
     else if (error.code === "child" || error.code === "fork" || error.code === "provenance") this.files[error.code]++;
     else if (error.code === "limit") this.files.limited++;
+    // Nothing was measured there, so no usage is missing from the totals.
+    else if (error.code === "empty" || error.code === "inactive") this.files.inactive++;
     else this.files.rejected++;
   }
 
@@ -74,7 +76,7 @@ export class Scan {
 
   result() {
     const f = this.files;
-    const missingRoots = !!(f.unreadable || f.rejected || f.limited || this.exhausted);
+    const missingRoots = !!(f.unreadable || f.rejected || f.limited || f.protected || this.exhausted);
     const partial = missingRoots || f.partial > 0 || metrics.some(k => this.usage[k].overflow);
     const status = !f.accepted ? "failed" : partial ? "partial" : "complete";
     return {

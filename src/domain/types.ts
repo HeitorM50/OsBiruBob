@@ -755,7 +755,7 @@ export type Issue = "blank" | "unknown" | "encoding" | "malformed" | "truncated"
   "orphan" | "unfinished" | "decrease" | "subset" | "synthetic" | "overflow" | "unverified";
 export type EventData =
   | { kind: "metadata"; root: string; cwd: string | null }
-  | { kind: "message" | "boundary" }
+  | { kind: "message" | "boundary" | "activity" }
   | { kind: "issue"; issue: Issue }
   | { kind: "model"; model: string | null }
   | { kind: "response"; id: string | null; request: string | null; model: string | null; usage: Vector; invalidFields: Metric[] }
@@ -782,6 +782,8 @@ export interface CallFact {
   readonly selection: number | null;
   readonly response: number | null;
   readonly epoch: number;
+  /** Increases after activity that may have changed a file outside a call. */
+  readonly changes: number;
   readonly outcome: Outcome;
   readonly bytes: number | null;
   readonly lowerBound: boolean;

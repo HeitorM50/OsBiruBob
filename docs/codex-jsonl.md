@@ -36,6 +36,8 @@ as medições afetadas. Um total que chega a `model_context_window` sem partes
 compatíveis ou com incremento apenas no total pode ser preenchimento sintético.
 Essa detecção é conservadora e depende dos campos salvos. O preenchimento
 interrompe comparações. Componentes inalterados conservam o valor anterior.
+Se o preenchimento zera entrada e saída, os contadores recomeçam: o valor já medido
+vira base e o uso seguinte é somado a ela. O total do provedor fica indisponível.
 
 A cobertura conta instantâneos válidos por campo. Para comparar requisições,
 a diferença entre os vetores deve coincidir com `last_token_usage`, inclusive
@@ -47,11 +49,15 @@ Uma diferença não verificada interrompe a sequência e não apaga o cumulativo
 ## Ferramentas e falhas
 
 Em `response_item`, `function_call` tem `name`, `call_id` e `arguments` em JSON textual.
+`local_shell_call` usa `action` como argumentos e recebe um `function_call_output`.
 `custom_tool_call` usa `input` textual comparado literalmente. A saída correspondente
 tem o mesmo `call_id`, tipo com sufixo `_output` e campo `output`.
 A correlação ignora a ordem de retorno. A detecção de releitura exige
 `function_call` com nome `read_file` e `file_path` estruturado. Uma chamada
-personalizada de mesmo nome não satisfaz essa condição.
+personalizada de mesmo nome não satisfaz essa condição. Versões recentes executam
+quase tudo pela ferramenta personalizada `exec`, sem leitura estruturada nem código de
+saída reconhecido. Nelas, releitura, repetição e falha constante ficam indisponíveis.
+Um `item_completed` de comando, edição ou MCP encerra releituras, sem afetar o cache.
 
 O evento `exec_command_end` pode complementar uma tentativa pelo ID. A combinação
 `completed` e código zero significa sucesso. `failed` com inteiro diferente de zero

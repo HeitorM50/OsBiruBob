@@ -73,7 +73,7 @@ describe("transcript CLI", () => {
     try {
       const file = join(dir, "wide.jsonl");
       const record = claude.split("\n")[0];
-      writeFileSync(file, Array.from({ length: 11000 }, (_, i) => record.replace('"id":"a"', '"id":"' + i + '"')).join("\n"));
+      writeFileSync(file, Array.from({ length: 90000 }, (_, i) => record.replace('"id":"a"', '"id":"' + i + '"')).join("\n"));
       const result = await run("--input", file, "--json");
       expect(JSON.parse(result.out).error).toBe("limit");
     } finally { rmSync(dir, { recursive: true }); }
@@ -142,4 +142,53 @@ describe("CLI tool cost", () => {
     expect(text).toContain(cost === null ? "Tool defs  unavailable" : "Tool defs  0 tokens");
     expect(text.includes("Est. tokens/tool")).toBe(cost !== null);
   });
+});
+
+describe("files the user names", () => {
+  it("follows links, accepts a byte order mark and names the failing round", async () => {
+    const dir = mkdtempSync("./cli-named-");
+    try {
+      const bob = readFileSync("fixtures/sample-export.json");
+      mkdirSync(join(dir, "subagents"));
+      const file = join(dir, "subagents", "bob.json"), link = join(dir, "latest.json"), bom = join(dir, "bom.json");
+      writeFileSync(file, bob);
+      symlinkSync(join("subagents", "bob.json"), link);
+      writeFileSync(bom, Buffer.concat([Buffer.from([239, 187, 191]), bob]));
+      for (const input of [file, link, bom]) expect((await run("--input", input)).exit).toBe(0);
+      expect((await run("--compare", link, marker)).err).toContain("Round B: ");
+      expect((await run("--compare", marker, link)).err).toContain("Round A: ");
+      writeFileSync(join(dir, "subagents", "a.jsonl"), claude);
+      expect((await run("--input", join(dir, "subagents", "a.jsonl"))).exit).toBe(1);
+    } finally { rmSync(dir, { recursive: true }); }
+  });
+
+  it("scans projects named after sensitive words and reports what it skipped", async () => {
+    const dir = mkdtempSync("./cli-names-");
+    try {
+      mkdirSync(join(dir, "-home-u-design-tokens"));
+      writeFileSync(join(dir, "-home-u-design-tokens", "a.jsonl"), claude);
+      writeFileSync(join(dir, "title.jsonl"), '{"type":"ai-title"}\n');
+      const clean = await run("--folder", dir, "--json");
+      expect(clean.exit).toBe(0);
+      expect(JSON.parse(clean.out)).toMatchObject({ status: "complete", files: { accepted: 1, inactive: 1, rejected: 0 },
+        usage: { input: { total: 33 } } });
+      writeFileSync(join(dir, "api-keys.jsonl"), claude);
+      const skipped = await run("--folder", dir, "--json");
+      expect(skipped.exit).toBe(1);
+      expect(JSON.parse(skipped.out)).toMatchObject({ status: "partial", files: { accepted: 1, protected: 1 } });
+    } finally { rmSync(dir, { recursive: true }); }
+  });
+});
+
+it("redacts unsafe names of calls without a result", () => {
+  const raw = readFileSync("fixtures/sample-export.json", "utf8");
+  const data = JSON.parse(raw) as { tasks: { messages: { data: { toolCalls?: { id: string; name: string }[] } }[] }[] };
+  const call = data.tasks[0].messages.flatMap(m => m.data.toolCalls ?? [])[0];
+  call.id = "lost";
+  call.name = "unsafe/" + marker;
+  const result = runObserve(JSON.stringify(data));
+  if (!result.ok) throw new Error(result.message);
+  const text = formatReport(result.report);
+  expect(text).toContain("has no matching result");
+  expect(text).not.toContain(marker);
 });

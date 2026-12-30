@@ -3,7 +3,7 @@
 O perfil segue o [leitor de transcrições do SDK](https://github.com/anthropics/claude-agent-sdk-python/blob/main/src/claude_agent_sdk/_internal/sessions.py),
 a [estrutura de resultados de ferramentas](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls)
 e os [contadores de cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
-São referências de estrutura. A versão do CLI instalada e os históricos pessoais não foram inspecionados.
+São referências de estrutura. De históricos reais só foram contados tipos de registro e nomes de campos.
 O leitor não procura arquivos no diretório pessoal. Informe um arquivo ou uma pasta de sessões explicitamente.
 
 ## Exemplo sintético
@@ -22,7 +22,12 @@ O leitor não procura arquivos no diretório pessoal. Informe um arquivo ou uma 
   `parentUuid` sozinho é histórico normal. `isSidechain: true` e registros com `agentId` sem
   indicação explícita de raiz são excluídos. A descoberta pula diretórios `subagents`.
 - `system` com `subtype: compact_boundary` interrompe comparações. O histórico anterior continua
-  na conta. Metadados de progresso, fila e histórico de arquivos não são mensagens.
+  na conta.
+- Registros de controle conhecidos (progresso, fila, títulos, modos, anexos, resumos de hook e
+  duração) são ignorados e não separam comparações. A lista fica em `parser/transcript.ts` e foi
+  conferida com os tipos presentes em sessões salvas reais, sem copiar conteúdo.
+  O anexo `edited_text_file` indica alteração externa e encerra as releituras em curso.
+  Um tipo fora da lista ainda separa comparações.
 
 ## Contagem e ferramentas
 
@@ -38,7 +43,8 @@ indisponível. A parcela sem cache e a saída de `output_tokens` continuam indep
 A cobertura por campo conta respostas que contribuíram sobre respostas elegíveis.
 
 O ID do bloco `tool_use` identifica a chamada. A ligação com `tool_result.tool_use_id` funciona
-mesmo em ordem inversa. Somente `is_error` booleano determina o resultado. A ferramenta
+mesmo em ordem inversa. `is_error` é opcional na API:
+ausente ou falso significa sucesso, verdadeiro significa falha e outro valor fica desconhecido. A ferramenta
 `Read` exige `file_path` e a mesma seleção completa para comparar pedidos. O modelo usado
 para comparar cache vem de `message.model`. Ambos ficam privados.
 

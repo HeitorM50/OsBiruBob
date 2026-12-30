@@ -6,12 +6,13 @@
  * by ID (I-4). Anomalies (unmatched calls, orphan results, duplicate IDs) are
  * collected and returned alongside the records.
  *
- * Allowed imports: src/domain/types.ts only.
+ * Allowed imports: src/domain/ only.
  * Forbidden imports: diagnose, prescribe, compare, CLI/UI, parser.
  * Forbidden Node APIs: fs, path, process, os.
  * Forbidden network: fetch, XMLHttpRequest.
  */
 
+import { displayToolName } from "../domain/identifier";
 import type {
   Message,
   ToolCallRecord,
@@ -275,7 +276,7 @@ export function extractToolCalls(
         taskId,
         callId: entry.callId,
         messageId: entry.assistantMessageId,
-        detail: `call "${entry.callId}" (tool: ${entry.name}) has no matching result message.`,
+        detail: `call "${entry.callId}" (tool: ${displayToolName(entry.name)}) has no matching result message.`,
       });
       return {
         callId: entry.callId,

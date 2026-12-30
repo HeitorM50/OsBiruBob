@@ -1,9 +1,9 @@
 /** Filesystem and terminal boundary. All transcript analysis is shared with the browser. */
 import { createReadStream } from "node:fs";
-import { lstat, opendir } from "node:fs/promises";
+import { lstat, opendir, readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { readSession, describeError } from "./transcripts";
-import { InputError, chunkSize } from "./parser/framing";
+import { InputError, chunkSize, type Reader } from "./parser/framing";
 import { Scan } from "./aggregate";
 import { parseSession } from "./parser/index";
 import { observe } from "./observe/index";
@@ -259,9 +259,18 @@ function reader(file: string) {
 }
 
 async function single(file: string) {
-  if (!(await lstat(file)).isFile()) throw new InputError("unreadable");
-  if (resolve(file).split(/[\\/]/).includes("subagents")) throw new InputError("child");
-  return readSession(reader(file));
+  // The user named this file, so follow links. Only folder scans skip them.
+  const info = await stat(file);
+  if (info.isDirectory()) throw new InputError("unreadable");
+  let read: Reader = reader(file);
+  if (!info.isFile()) {
+    // A pipe can be read only once, while the Bob probe needs a second pass.
+    const data = await readFile(file);
+    read = async function* () { yield data; };
+  }
+  const session = await readSession(read);
+  if (session.source !== "bob" && resolve(file).split(/[\\/]/).includes("subagents")) throw new InputError("child");
+  return session;
 }
 
 const sensitiveName = /(?:^|[_.-])(?:credentials?|secrets?|passwords?|tokens?|private.keys?|api.keys?)(?:[_.-]|$)/i;
@@ -284,7 +293,7 @@ async function scanFolders(roots: string[]) {
             continue;
           }
           if (current === path && (!stat.isDirectory() ||
-            path.split(/[\\/]/).some(part => protectedDirectory.test(part) || sensitiveName.test(part)))) {
+            path.split(/[\\/]/).some(part => protectedDirectory.test(part)))) {
             scan.files.rejected++;
             continue;
           }
@@ -294,10 +303,13 @@ async function scanFolders(roots: string[]) {
             for await (const entry of await opendir(current)) {
               const name = entry.name;
               scan.budget.add(name);
-              if (name.startsWith(".") || sensitiveName.test(name)) continue;
+              if (name.startsWith(".")) continue;
               if (entry.isSymbolicLink()) { scan.files.links++; continue; }
               if (entry.isDirectory() && name === "subagents") { scan.files.skippedDirectories++; continue; }
               if (!entry.isDirectory() && !(entry.isFile() && /\.jsonl$/i.test(name))) continue;
+              // Session folders are named after projects, such as design-tokens.
+              // Only file names can suggest stored credentials.
+              if (entry.isFile() && sensitiveName.test(name)) { scan.files.protected++; continue; }
               const child = join(current, name);
               scan.budget.add(child, 0);
               entries.push(child);
@@ -343,7 +355,7 @@ export async function runCli(args: string[], write: (s: string) => void, error: 
   const json = args.includes("--json");
   const print = (data: unknown) => write((json ? JSON.stringify(data, null, 2) : textReport(data)) + "\n");
   if (args.length === 1 && args[0] === "--help") { write(help); return 0; }
-  let options;
+  let options, round = "";
   try { options = parseArgs(args); }
   catch {
     if (json) print({ error: "invocation" });
@@ -356,14 +368,17 @@ export async function runCli(args: string[], write: (s: string) => void, error: 
       print(report);
       return report.status === "complete" ? 0 : 1;
     }
-    const first = await single(options.inputs[0]);
     if (options.compare) {
+      round = "Round A: ";
+      const first = await single(options.inputs[0]);
       if (first.source !== "bob") throw new InputError("bobOnly");
+      round = "Round B: ";
       const second = await single(options.inputs[1]);
       if (second.source !== "bob") throw new InputError("bobOnly");
       write(formatComparison(compare(observe(first.session), observe(second.session))));
       return 0;
     }
+    const first = await single(options.inputs[0]);
     if (first.source !== "bob") {
       print(first.report);
       return first.report.status === "complete" ? 0 : 1;
@@ -375,7 +390,7 @@ export async function runCli(args: string[], write: (s: string) => void, error: 
   } catch (err) {
     const failure = describeError(err);
     if (json) print(failure);
-    else error("Hindsight error: " + failure.message + (failure.line ? " Line " + failure.line : "") + "\n");
+    else error("Hindsight error: " + round + failure.message + (failure.line ? " Line " + failure.line : "") + "\n");
     return 1;
   }
 }

@@ -42,7 +42,7 @@ it("isolates damaged pairs and bounds retained state", async () => {
   const report = await inspect(claude.replace('{"type":"user"', '{\n{"type":"user"'));
   expect(report.counts).toMatchObject({ malformed: 1, orphan: 2, unfinished: 2 });
   expect(report.usage.input).toMatchObject({ total: null, subtotal: 33 });
-  expect(() => new Budget().add("", 32769)).toThrow("limit");
+  expect(() => new Budget().add("", 262145)).toThrow("limit");
   expect(() => new Budget().add("x".repeat(16 * 1024 * 1024 + 1))).toThrow("limit");
 });
 
@@ -104,4 +104,26 @@ it("distinguishes invalid counters from absent ones without discarding valid com
   expect(invalid.warnings).toContainEqual({ issue: "invalidCounter", line: 7 });
   const missing = await inspect(codex.replace('"input_tokens":300,', ''));
   expect(missing.usage.input.reason).toBe("incomplete");
+});
+
+it("keeps usage measured before and after Codex refills its window", async () => {
+  const sample = (total: object, last: object, window?: number) =>
+    JSON.stringify({ type: "event_msg", timestamp: "2026-01-01T00:00:00Z", payload: { type: "token_count",
+      info: { total_token_usage: total, last_token_usage: last, model_context_window: window } } });
+  const use = (input: number, output: number, total = input + output) =>
+    ({ input_tokens: input, cached_input_tokens: 0, output_tokens: output, reasoning_output_tokens: 0, total_tokens: total });
+  const report = await inspect([codex.split("\n")[0], sample(use(100, 10), use(100, 10)),
+    sample(use(0, 0, 500), use(0, 0, 390), 500), sample(use(50, 5, 555), use(50, 5)),
+    sample(use(70, 8, 578), use(20, 3))].join("\n"));
+  expect(report.usage).toMatchObject({ input: { total: 170 }, output: { total: 18 }, providerTotal: { total: null } });
+  expect(report.counts).toEqual({ synthetic: 1 });
+  expect(report.samples).toHaveLength(3);
+});
+
+it("reads the local shell tool as a call", async () => {
+  const item = (payload: object) => JSON.stringify({ timestamp: "2026-01-01T00:00:00Z", type: "response_item", payload });
+  const report = await inspect([codex.split("\n")[0],
+    item({ type: "local_shell_call", call_id: "l", status: "completed", action: { type: "exec", command: ["ls"] } }),
+    item({ type: "function_call_output", call_id: "l", output: "ok" })].join("\n"));
+  expect(report).toMatchObject({ status: "complete", counts: {}, calls: [{ tool: "other", result: { line: 3 } }] });
 });

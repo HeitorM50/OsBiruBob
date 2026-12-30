@@ -388,11 +388,11 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     });
 
     expect(
-      await screen.findByLabelText("Rejected files")
+      await screen.findByText("Valid JSON, but not a Bob session export")
     ).toBeTruthy();
     expect(screen.queryByTestId("diagnose-screen")).toBeNull();
-    expect(screen.queryByText(/broken\.json/)).toBeNull();
-    expect(screen.queryByText(/package\.json/)).toBeNull();
+    expect(screen.getByText(/broken\.json/)).toBeTruthy();
+    expect(screen.getByText(/package\.json/)).toBeTruthy();
     expect(screen.getAllByText("existing-a.json")).toHaveLength(2);
     expect(screen.queryByText("valid-b.json")).toBeNull();
   });
@@ -416,8 +416,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add Round B" }));
     fireEvent.change(fileInput, { target: { files: [exportFile("broken-b.json")] } });
 
-    expect(await screen.findByLabelText("Rejected files")).toBeTruthy();
-    expect(screen.queryByText(/broken-b\.json/)).toBeNull();
+    expect(await screen.findByText(/broken-b\.json/)).toBeTruthy();
     expect(screen.getByTestId("dropzone")).toBeTruthy();
     expect(screen.getAllByText("round-a.json")).toHaveLength(2);
     expect(screen.queryByText("Round B")).toBeNull();

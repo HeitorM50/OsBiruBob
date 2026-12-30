@@ -90,13 +90,31 @@ function codexRecord(r: Fields) {
   if (p.type === "message") return (p.role === "user" || p.role === "assistant") &&
     (Array.isArray(p.content) || typeof p.content === "string");
   return typeof p.type === "string" &&
-    ["function_call", "custom_tool_call", "function_call_output", "custom_tool_call_output"].includes(p.type);
+    ["function_call", "local_shell_call", "custom_tool_call", "function_call_output", "custom_tool_call_output"].includes(p.type);
 }
 
 function bob(r: Fields) {
   return typeof r.version === "number" && typeof r.exportedAt === "number" &&
     typeof r.workspace === "string" && Array.isArray(r.tasks);
 }
+
+// Bookkeeping records seen in saved sessions. They carry no message, call or
+// result, so they cannot separate two comparable events. Anything not listed
+// still counts as unknown activity.
+const claudeMetadata: ReadonlySet<unknown> = new Set(["progress", "file-history-snapshot", "file-history-delta",
+  "queue-operation", "summary", "last-prompt", "mode", "permission-mode", "ai-title", "custom-title",
+  "agent-name", "tools-used", "call-started", "cost-state", "session-owner", "bridge-session", "frame-link",
+  "derived-from", "api-request", "api-request-blob", "api-request-route", "api-request-shape",
+  "data-flow-records", "atis-latch", "curious-sprout", "artifact-autoreact-ledger", "artifact-comment-monitor"]);
+const claudeSystemMetadata: ReadonlySet<unknown> = new Set(["stop_hook_summary", "turn_duration", "away_summary",
+  "informational", "bridge_status"]);
+const codexEventMetadata: ReadonlySet<unknown> = new Set(["task_started", "task_complete", "agent_reasoning",
+  "exec_command_begin", "turn_started", "turn_complete", "thread_settings_applied"]);
+const codexItemMetadata: ReadonlySet<unknown> = new Set(["reasoning", "ghost_snapshot", "additional_tools",
+  "configuration_update"]);
+// Completed items repeat work already saved as response items. Commands and
+// edits may still have changed a file between two reads.
+const codexInertItems: ReadonlySet<unknown> = new Set(["Reasoning", "AgentMessage", "UserMessage", "ImageView"]);
 
 type Emit = (event: EventData, block?: number) => void;
 function claude(r: Fields, emit: Emit) {
@@ -119,7 +137,8 @@ function claude(r: Fields, emit: Emit) {
       const id = string(part.tool_use_id);
       if (!id) return emit({ kind: "issue", issue: "missingId" }, block);
       emit({ kind: "result", id, ...size(part.content), custom: false,
-        outcome: part.is_error === true ? "failure" : part.is_error === false ? "success" : "unknown" }, block);
+        // The API defines is_error as optional, with false as its default.
+        outcome: part.is_error === true ? "failure" : part.is_error === false || part.is_error === undefined ? "success" : "unknown" }, block);
     }
   });
 }
@@ -152,7 +171,9 @@ function codex(type: unknown, p: Fields, emit: Emit) {
     if (p.type === "user_message" || p.type === "agent_message") {
       return emit(typeof p.message === "string" ? { kind: "message" } : { kind: "issue", issue: "invalid" });
     }
-    if (typeof p.type === "string" && ["task_started", "task_complete", "agent_reasoning", "exec_command_begin", "turn_started", "turn_complete"].includes(p.type)) return;
+    if (codexEventMetadata.has(p.type)) return;
+    if (p.type === "item_completed" && object(p.item) && typeof p.item.type === "string")
+      return codexInertItems.has(p.item.type) ? undefined : emit({ kind: "activity" });
   }
   if (type === "response_item") {
     if (p.type === "message") {
@@ -161,7 +182,12 @@ function codex(type: unknown, p: Fields, emit: Emit) {
       if (p.role === "developer" || p.role === "system") return;
       return emit({ kind: "issue", issue: "invalid" });
     }
-    if (p.type === "reasoning") return;
+    if (codexItemMetadata.has(p.type)) return;
+    if (p.type === "local_shell_call") {
+      if (!id) return emit({ kind: "issue", issue: "missingId" });
+      return emit({ kind: "call", id, name: "local_shell", response: null, custom: false,
+        args: argumentsKey(p.action, false, "local_shell") });
+    }
     if (p.type === "function_call" || p.type === "custom_tool_call") {
       const name = string(p.name);
       if (!id || !name) return emit({ kind: "issue", issue: id ? "invalid" : "missingId" });
@@ -201,9 +227,12 @@ export async function parseInput(read: Reader, sink: TranscriptSink, allowBob = 
 
   let source: TranscriptSource | undefined;
   let root: string | null = null, cwd: string | null = null;
-  let child = false, active = false;
+  let child = false, active = false, damaged = false, metadata = false;
   const lines = await frame(read, (line, value, damage) => {
-    const issue = (kind: Issue) => sink.issue(kind, line);
+    const issue = (kind: Issue) => {
+      if (kind !== "blank" && kind !== "sidechain" && kind !== "unknown") damaged = true;
+      sink.issue(kind, line);
+    };
     if (damage) return issue(damage);
     if (!object(value)) return issue("invalid");
     const r = value;
@@ -237,6 +266,15 @@ export async function parseInput(read: Reader, sink: TranscriptSink, allowBob = 
     }
     if (r.type === "assistant" || r.type === "user") return issue("invalid");
     if (r.type === "system" && r.subtype === "compact_boundary") return emit({ kind: "boundary" });
+    if (source !== "codex" && (claudeMetadata.has(r.type) ||
+      (r.type === "system" && claudeSystemMetadata.has(r.subtype)) ||
+      (r.type === "attachment" && object(r.attachment)))) {
+      metadata = true;
+      // The file changed outside the session, so an earlier read is stale.
+      if (object(r.attachment) && r.attachment.type === "edited_text_file") emit({ kind: "activity" });
+      return;
+    }
+    if (source === "codex" && (r.type === "token_usage_record" || r.type === "world_state")) return;
     if (r.type === "session_meta" && isCodex && object(r.payload)) {
       const p = r.payload;
       if (root && root !== p.id) throw new InputError("identity", line);
@@ -255,10 +293,10 @@ export async function parseInput(read: Reader, sink: TranscriptSink, allowBob = 
       }
       return codex(r.type, r.payload, emit);
     }
-    if (r.type === "progress" || r.type === "file-history-snapshot" || r.type === "queue-operation") return;
     issue("unknown");
   });
-  if (!source || !root || !active) throw new InputError(child ? "child" : lines ? "invalid" : "empty");
+  if (!source || !root || !active) throw new InputError(child ? "child" : !lines ? "empty" :
+    !damaged && (metadata || source) ? "inactive" : "invalid");
   const session: Exclude<SourceSession, { source: "bob" }> = { source, root, cwd };
   return { source: session.source, session, lines };
 }

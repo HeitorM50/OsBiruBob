@@ -630,10 +630,10 @@ em fatias de 64 KiB. A CLI abre fluxos do mesmo tamanho. Só a CLI percorre past
 2. `parser/transcript.ts` valida a origem e emite eventos tipados. O observador
    mantém índices privados de IDs, seleções e modelos. A assinatura de conteúdo de
    resultado usa `stableHash` local apenas para distinguir repetições. Não é prova de
-   identidade e colisões são possíveis. Cada arquivo dispõe de 32.768 entradas
+   identidade e colisões são possíveis. Cada arquivo dispõe de 262.144 entradas
    combinadas e 16 MiB de chaves em UTF-8, com reserva para evidências.
 3. `observe/transcript.ts` encerra o arquivo antes de liberar o relatório.
-   Atividade desconhecida separa inferências. Danos e compactação também separam
+   Atividade desconhecida separa inferências. Registros de controle conhecidos não. Danos e compactação também separam
    pares pendentes. `diagnose/transcript.ts` opera sobre fatos sem conteúdo bruto.
    A projeção pública usa posições, ordinais, medidas e nomes permitidos.
    A interface mantém apenas o resumo e os achados até substituição ou recarga.
@@ -643,6 +643,8 @@ em fatias de 64 KiB. A CLI abre fluxos do mesmo tamanho. Só a CLI percorre past
    diretório de trabalho registrado define o grupo anônimo, sem pesquisa em disco.
    A falta do diretório tem grupo separado. Links, arquivos especiais, diretórios
    ocultos, arquivos sem extensão JSONL e diretórios de subagentes são ignorados.
+   Arquivos JSONL com nome de credencial não são abertos, contam em `protected` e tornam
+   o resultado parcial. Arquivos sem conversa contam em `inactive` e não afetam totais.
    O orçamento global é de 65.536 entradas e 16 MiB de chaves, incluindo a enumeração.
    Exaustão local rejeita o arquivo. Exaustão global interrompe a varredura com
    cobertura explícita. Nenhum índice é persistido.

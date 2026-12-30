@@ -17,6 +17,7 @@ const descriptions: Record<InputError["code"], string> = {
   identity: "Multiple root identities. Select one session.",
   empty: "Empty file. Select a session with recorded activity.",
   invalid: "No usable session. Select a Bob JSON export or a Claude Code or Codex JSONL session.",
+  inactive: "This file has no conversation. Select a session with recorded activity.",
   child: "Subagent activity is excluded. Select a root session.",
   fork: "Fork history cannot be separated. Select the original session.",
   provenance: "Cannot verify the root source. Select a supported root session.",

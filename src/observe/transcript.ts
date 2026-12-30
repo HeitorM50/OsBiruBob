@@ -7,7 +7,7 @@ import { InputError } from "../parser/framing";
 
 export class Budget {
   private bytes = 0;
-  constructor(private entries = 32768) {}
+  constructor(private entries = 262144) {}
   add(key = "", entries = 1) {
     this.bytes += new TextEncoder().encode(key).length;
     this.entries -= entries;
@@ -65,12 +65,16 @@ export class TranscriptObserver {
   private readonly validSnapshots = byMetric(() => 0);
   private readonly positions: Sample["positions"] = {};
   private previous: Vector | null = null;
+  // Codex restarts its counters after filling the window. Keep what was measured.
+  private readonly base = byMetric(() => 0);
+  private filled = false;
   private malformed: Metric[] = [];
   private model: number | null = null;
   // A gap breaks both pairing and inference. Unknown activity only breaks
   // inferences, since an explicit result ID still identifies a pending call.
   private segment = 0;
   private epoch = 0;
+  private changes = 0;
   private gap = false;
   private partial = false;
   private advances = 0;
@@ -113,6 +117,7 @@ export class TranscriptObserver {
         this.epoch++;
         this.model = null;
         break;
+      case "activity": this.changes++; break;
       case "model": this.model = this.intern(e.model); break;
       case "response": this.update(e); break;
       case "snapshot": this.snapshot(e); break;
@@ -129,7 +134,7 @@ export class TranscriptObserver {
         }
         // Reserve the ID, call, grouping and finding/evidence slots together.
         this.budget.add(e.id, 7);
-        this.calls.set(e.id, { at: e.at, epoch: this.epoch, tool, identity, selection, response,
+        this.calls.set(e.id, { at: e.at, epoch: this.epoch, changes: this.changes, tool, identity, selection, response,
           custom: e.custom, segment: this.segment, result: null, terminal: null, outcome: "unknown", bytes: null, lowerBound: false, conflict: false });
         break;
       }
@@ -221,6 +226,14 @@ export class TranscriptObserver {
       this.invalid.add("providerTotal");
       this.issue("synthetic", at.line);
       this.epoch++;
+      this.filled = true;
+      if (total.input === 0 && total.output === 0 && (this.latest.input || this.latest.output)) {
+        for (const k of metrics) {
+          if (k !== "providerTotal" && this.latest[k] !== null) this.base[k] = this.latest[k]!;
+        }
+        this.previous = total;
+        return;
+      }
       // Do not advance the baseline with artificial usage. A repeated
       // component still agrees with the last genuine measurement.
       for (const k of metrics) {
@@ -234,11 +247,13 @@ export class TranscriptObserver {
     const bad = new Set<Metric>();
     if (total.cacheRead !== null && total.input !== null && total.cacheRead > total.input) bad.add("cacheRead");
     if (total.reasoning !== null && total.output !== null && total.reasoning > total.output) bad.add("reasoning");
-    if (total.providerTotal !== null && total.input !== null && total.output !== null &&
+    if (!this.filled && total.providerTotal !== null && total.input !== null && total.output !== null &&
       total.input + total.output !== total.providerTotal) bad.add("providerTotal");
     if (bad.size) this.issue("subset", at.line);
     for (const k of metrics) {
-      const value = total[k];
+      if (k === "providerTotal" && this.filled) continue;
+      const raw = total[k];
+      const value = raw === null ? null : raw + this.base[k];
       const before = this.previous ? this.previous[k] : 0;
       const prior = this.latest[k];
       if (value !== null && prior !== null && value < prior) {
@@ -251,8 +266,8 @@ export class TranscriptObserver {
         this.validSnapshots[k]++;
         this.positions[k] = at;
       }
-      if (["input", "cacheRead", "output"].includes(k) || last[k] !== null || value !== null)
-        if (value === null || before === null || this.invalid.has(k) || value - before !== last[k]) verified = false;
+      if (["input", "cacheRead", "output"].includes(k) || last[k] !== null || raw !== null)
+        if (raw === null || before === null || this.invalid.has(k) || raw - before !== last[k]) verified = false;
     }
     this.previous = total;
     if (!bad.size) this.advances++;

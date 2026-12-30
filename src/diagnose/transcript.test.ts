@@ -43,7 +43,7 @@ for (const claude of [true, false]) describe(claude ? "Claude" : "Codex", () => 
   it("groups equivalent separated reads and suppresses edits, range changes and parallel calls", async () => {
     const a = attempt("a"), b = attempt("b", read, { [root]: [1, 2], file_path: root });
     const report = await inspect([...start, ...a, ...b, ...b]);
-    expect(report.findings).toMatchObject([{ kind: "redundant-read", confidence: "low",
+    expect(report.findings).toMatchObject([{ kind: "redundant-read", confidence: claude ? "medium" : "low",
       metric: { unit: "repeats", value: 1 }, positions: [{ line: 1 + start.length }, {}, {}, {}] }]);
     for (const rows of [[...a, ...attempt("c", shell), ...b], [a[0], b[0], b[1], a[1]],
       [...a, ...attempt("b", read, { ...args, offset: 1 })], [...a, { type: "new" }, ...b]])
@@ -153,4 +153,47 @@ it("does not forget a concurrent write after unknown activity", async () => {
   const finished = item({ type: "function_call_output", call_id: "w", output: header(0) });
   const report = await inspect([meta, pending, { type: "future" }, ...read("a"), ...read("b"), finished]);
   expect(report.findings).toEqual([]);
+});
+
+const visit = (id: string, name: string, input: object, error?: boolean | null) => [
+  msg("assistant", id, [{ type: "tool_use", id, name, input }]),
+  msg("user", id, [{ type: "tool_result", tool_use_id: id, content: "ok", ...(error === undefined ? {} : { is_error: error }) }]),
+];
+const open = (id: string, file: string) => visit(id, "Read", { file_path: file });
+
+it("finds repeats among alternating reads until something may have changed a file", async () => {
+  const start = [...open("1", "a"), ...open("2", "b")], again = [...open("3", "a"), ...open("4", "b")];
+  const report = await inspect([...start, ...again]);
+  expect(report.findings).toMatchObject([
+    { kind: "redundant-read", metric: { value: 1 }, positions: [{ line: 1 }, { line: 2 }, { line: 5 }, { line: 6 }] },
+    { kind: "redundant-read", metric: { value: 1 } },
+  ]);
+  const edited = { type: "attachment", attachment: { type: "edited_text_file" } };
+  for (const change of [visit("w", "Edit", {}), [edited], [{ type: "future" }]])
+    expect((await inspect([...start, ...change, ...again])).findings).toEqual([]);
+});
+
+it("keeps comparing across bookkeeping records", async () => {
+  const notes = [{ type: "attachment", attachment: { type: "hook_success" } }, { type: "last-prompt" },
+    { type: "system", subtype: "turn_duration" }];
+  const usage = (cached: number) => ({ model: "m", usage: { input_tokens: 50, cache_creation_input_tokens: 0,
+    cache_read_input_tokens: cached, output_tokens: 5 } });
+  const report = await inspect([...visit("1", "Edit", {}, true), ...notes, ...visit("2", "Edit", {}), ...notes,
+    msg("assistant", "3", [], usage(20)), ...notes, msg("assistant", "4", [], usage(0))]);
+  expect(report.counts).toEqual({});
+  expect(report.findings.map(f => f.kind).sort()).toEqual(["cache-interruption", "retry-after-error"]);
+});
+
+it("treats an omitted is_error as success and other values as unknown", async () => {
+  const outcome = async (error?: null) => (await inspect(visit("1", "Edit", {}, error))).calls[0].outcome;
+  expect(await outcome()).toBe("success");
+  expect(await outcome(null)).toBe("unknown");
+});
+
+it("breaks Codex reads, but not usage, on completed commands", async () => {
+  const read = (id: string) => [item({ type: "function_call", call_id: id, name: "read_file", arguments: '{"file_path":"f"}' }),
+    item({ type: "function_call_output", call_id: id, output: "ok" })];
+  const done = (type: string) => event({ type: "item_completed", item: { type } });
+  expect((await inspect([meta, ...read("a"), done("Reasoning"), ...read("b")])).findings).toHaveLength(1);
+  expect((await inspect([meta, ...read("a"), done("CommandExecution"), ...read("b")])).findings).toEqual([]);
 });

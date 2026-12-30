@@ -36,7 +36,7 @@ it("rejects unusable, ambiguous and mixed streams", async () => {
 
 it("recognizes compact and indented Bob independently of suffix", async () => {
   const data = readFileSync("fixtures/sample-export.json", "utf8");
-  for (const input of [data, JSON.stringify(JSON.parse(data))]) expect((await parse(input)).result.source).toBe("bob");
+  for (const input of [data, JSON.stringify(JSON.parse(data)), "\uFEFF" + data]) expect((await parse(input)).result.source).toBe("bob");
 });
 
 it("distinguishes early metadata from lost root activity", async () => {
@@ -49,4 +49,12 @@ it("distinguishes early metadata from lost root activity", async () => {
   expect(result.events.map(e => e.kind)).toEqual(["metadata", "message"]);
   await expect(parse(user + "\n" + early)).rejects.toThrow("mixed");
   await expect(parse(early + "\n" + meta)).rejects.toThrow("invalid");
+});
+
+it("separates files without a conversation from unusable ones", async () => {
+  const title = '{"type":"ai-title","sessionId":"s","aiTitle":"x"}';
+  await expect(parse(title + '\n{"type":"future"}')).rejects.toThrow("inactive");
+  await expect(parse(meta)).rejects.toThrow("inactive");
+  await expect(parse(title + "\n{")).rejects.toThrow("invalid");
+  await expect(parse('{"type":"future"}')).rejects.toThrow("invalid");
 });

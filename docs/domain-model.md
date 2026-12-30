@@ -1152,7 +1152,7 @@ raízes por erro de leitura, rejeição ou limite, só há subtotais.
 
 | Regra | Evidência e unidade | Confiança |
 | --- | --- | --- |
-| redundant-read | Repetições da mesma seleção após retorno, sem possível escrita ou sobreposição | Média, baixa se o retorno não confirma sucesso |
+| redundant-read | Repetições da mesma seleção após retorno, mesmo intercaladas com outras leituras, sem possível escrita ou sobreposição | Média, baixa se o retorno não confirma sucesso |
 | retry-after-error | Novas tentativas com argumentos equivalentes após falha confirmada, até o sucesso ou a última falha conhecida | Média |
 | large-tool-output | Pelo menos 65.536 bytes UTF-8 de texto retornado, com limite inferior explícito quando há blocos opacos | Alta |
 | cache-interruption | Leitura de cache positiva seguida de zero medido no mesmo modelo, com entrada suficiente para o prefixo anterior | Média |

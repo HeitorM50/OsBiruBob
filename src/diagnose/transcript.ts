@@ -33,13 +33,17 @@ export function diagnoseTranscript(report: TranscriptReport) {
   }
 
   const groups = new Map<number, CallFact[]>();
-  let reads: CallFact[] = [];
+  // One open chain per selection, so reading A, B, A still repeats A.
+  const reads = new Map<number, CallFact[]>();
   let mutationUntil = 0;
-  let epoch = -1;
+  let epoch = -1, changes = -1;
+  function finishChain(chain: CallFact[]) {
+    if (chain.length > 1) add("redundant-read", chain.some(c => c.outcome === "unknown") ? "low" : "medium",
+      evidence(chain), { value: chain.length - 1, unit: "repeats" }, chain[0].tool);
+  }
   function finishReads() {
-    if (reads.length > 1) add("redundant-read", reads.some(c => c.outcome === "unknown") ? "low" : "medium",
-      evidence(reads), { value: reads.length - 1, unit: "repeats" }, reads[0].tool);
-    reads = [];
+    for (const chain of reads.values()) finishChain(chain);
+    reads.clear();
   }
 
   for (const c of report.calls) {
@@ -51,9 +55,10 @@ export function diagnoseTranscript(report: TranscriptReport) {
       if (c.bytes >= threshold && c.result) add("large-tool-output", "high", [c.result],
         { value: c.bytes, unit: "bytes", threshold, lowerBound: c.lowerBound }, c.tool);
     }
-    if (epoch !== c.epoch) {
+    if (epoch !== c.epoch || changes !== c.changes) {
       finishReads();
       epoch = c.epoch;
+      changes = c.changes;
     }
     const read = report.source === "claude" ? c.tool === "Read" : !c.custom && c.tool === "read_file";
     if (!read) {
@@ -67,13 +72,16 @@ export function diagnoseTranscript(report: TranscriptReport) {
       finishReads();
       continue;
     }
-    const prev = reads.at(-1);
-    if (prev) {
-      const separated = end(prev) < c.at.line && (c.response === null || c.response !== prev.response);
-      if (separated) eligible.add("redundant-read");
-      if (!separated || prev.selection !== c.selection) finishReads();
+    const separated = (prev: CallFact) =>
+      end(prev) < c.at.line && (c.response === null || c.response !== prev.response);
+    if (!eligible.has("redundant-read") && [...reads.values()].some(chain => separated(chain.at(-1)!)))
+      eligible.add("redundant-read");
+    const chain = reads.get(c.selection);
+    if (chain && separated(chain.at(-1)!)) chain.push(c);
+    else {
+      if (chain) finishChain(chain);
+      reads.set(c.selection, [c]);
     }
-    reads.push(c);
   }
   finishReads();
 

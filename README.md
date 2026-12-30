@@ -33,7 +33,9 @@ JSONL files in order, skips links and hidden entries, and reports anonymous
 project numbers, approved tool labels and waste categories. The first usable
 copy of each root wins, so a shorter copy can undercount a resumed session.
 Projects group exact recorded working directories. Missing directories have a
-separate bucket. Child sessions, unresolved origins and forks are excluded.
+separate bucket. Child sessions, unresolved origins and Codex forks are excluded.
+Files without a conversation are counted as inactive. Files named like stored
+credentials are skipped, counted as protected and make the result partial.
 Tool rows count calls and outcomes. Waste rows count findings and affected
 roots independently. No token savings are inferred.
 

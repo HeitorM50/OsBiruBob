@@ -3,7 +3,7 @@ import { diagnoseWithCatalogs } from "../diagnose";
 import { observe } from "../observe";
 import { parseSession } from "../parser";
 import { describeError, readSession } from "../transcripts";
-import { fileReader } from "./file-reader";
+import { fileReader, readFileText } from "./file-reader";
 import type { PublicTranscript } from "../diagnose/transcript";
 
 
@@ -96,6 +96,7 @@ function analyzeBob(session: Session, fileName: string, source: AnalysisSource, 
 
 
 export type TranscriptSummary = Omit<PublicTranscript, "calls" | "samples"> & { attempts: number };
+const bobErrorLimit = 64 * 1024 * 1024;
 type FileResult = AnalysisResult | { transcript: TranscriptSummary };
 
 export async function analyzeFile(file: File, readText?: (file: File) => Promise<string>): Promise<FileResult> {
@@ -106,6 +107,12 @@ export async function analyzeFile(file: File, readText?: (file: File) => Promise
     const { calls, samples, ...summary } = input.report;
     return { transcript: { ...summary, attempts: calls.length } };
   } catch (error) {
+    // Outside JSONL the user meant a Bob export: name the file and the cause.
+    if (!/\.jsonl$/i.test(file.name) && file.size <= bobErrorLimit) {
+      try {
+        return analyzeExport(await (readText ?? readFileText)(file), file.name, "file");
+      } catch { /* Unreadable: report it below. */ }
+    }
     const { message, line } = describeError(error);
     return { ok: false, error: {
       fileName: "Local file", code: "analysis-failed",
