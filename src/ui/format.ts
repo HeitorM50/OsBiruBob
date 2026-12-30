@@ -59,6 +59,12 @@ export function formatDurationSeconds(ms: number): string {
   return `${formatInteger(ms / 1000)} s`;
 }
 
+/** Format milliseconds for reading at a glance (e.g. 566000 → "9m 26s"). */
+export function formatDuration(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  return seconds < 60 ? `${seconds}s` : `${formatInteger(Math.floor(seconds / 60))}m ${seconds % 60}s`;
+}
+
 /** Format a context window size with unit (e.g. 270000 → "270k tokens", 128500 → "128,500 tokens"). */
 export function formatWindowSize(tokens: number): string {
   if (tokens >= 1000 && tokens % 1000 === 0) {

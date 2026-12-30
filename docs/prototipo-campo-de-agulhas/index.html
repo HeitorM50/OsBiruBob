@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Hindsight 0.3.0 prototype</title>
+<meta name="claude:search" content="Interactive design prototype of Hindsight, a tool that reads AI coding agent sessions and shows unused context. 17,584 thin needles, one per token of a real session, follow the pointer, fall into ordered bands and light up the waste. Yellow and black, with the diagnose, fix and compare screens.">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#ffc400">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23ffc400'/%3E%3Cpath d='M8 7v18M16 7v18M21 24l6-16' stroke='%23111' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mona+Sans:wdth,wght@75..125,400..900&family=Onest:wght@400..800&display=swap">
+<link rel="stylesheet" href="style.css"></head><body class="landing">
+<a class="skip" href="#main">Skip to content</a>
+<canvas id="scene" aria-hidden="true" data-chave="agulhas"></canvas><svg id="wires" aria-hidden="true"></svg>
+<header><button class="brand" id="home">Hindsight</button>
+<nav aria-label="Analysis steps"><button data-go="diagnose">Diagnose</button><button data-go="fix">Fix</button><button data-go="compare">Compare</button></nav>
+<button class="lk" data-scroll="load">Your file</button><button class="lk" id="theme">Dark theme</button></header>
+<main id="main" tabindex="-1">
+<div id="land">
+<section class="act a1" data-act><div class="pin"><h1 data-chave="cartaz">Your<br>agent<br>carried<br>all this.</h1>
+  <div class="side"><p>One needle for each of the 17,584 tokens in a real session. Hindsight finds the ones that went unused and writes the config that leaves them out.</p><div class="acts"><button class="key" data-open data-chave="tecla"><i class="bits"></i>Open this session</button><button class="key alt" data-scroll="load">Use your own</button></div></div></div></section>
+<section class="act a2" data-act><div class="pin"><h2>59% was packed before the work began.</h2><ul class="tags" id="tags" data-chave="hachura"></ul></div></section>
+<section class="act a3" data-act><div class="pin"><h2>About 2,716 could have stayed home.</h2><p>1,541 tokens of Skills that nobody declared, and about 1,175 of tools that were never called.</p></div></section>
+<section class="act a4" data-act><div class="pin"><h2>Second run:<br>13,551.</h2><p>Same task, with the config Hindsight wrote. Fixed overhead fell 25.9% and API cost 19.7%. It also took one more turn and 12m 52s longer, and Hindsight shows that too.</p></div></section>
+<section class="act a5" data-act id="load"><div class="pin"><div class="drop" id="drop" data-chave="ima"><h2>Now yours.</h2><p>Drop a Claude Code or Codex .jsonl, or up to two IBM Bob .json exports.</p><button class="key" data-open><i class="bits"></i>Select files</button><p class="sm">It never leaves this browser.</p></div></div></section>
+<section class="end"><div><h2>What each recording gives you</h2><table><thead><tr><th>Recording</th><th>Diagnose</th><th>Fix</th><th>Compare</th></tr></thead><tbody><tr><th>IBM Bob</th><td>Yes</td><td>Yes</td><td>Two rounds</td></tr><tr><th>Claude Code</th><td>Yes</td><td>No</td><td>No</td></tr><tr><th>Codex</th><td>Yes</td><td>No</td><td>No</td></tr></tbody></table><button class="lk" data-go="jsonl">See a Claude Code reading</button></div>
+ <div><h2>Export from IBM Bob</h2><ol><li>Open the Tasks panel.</li><li>In the task menu, choose Export JSON.</li><li>Drop it here. Add the second run after you apply the fixes.</li></ol><button class="lk" id="showerr">Show a rejected file</button><div id="errs" role="status" hidden><p><b>quebrado.json</b> is not valid JSON. Export the session again and select it without editing.</p><p><b>package.json</b> is valid JSON, but not a Bob session. In Bob, use Tasks, then Export JSON.</p></div></div></section>
+</div>
+<div id="tool" hidden>
+<section id="s-diagnose"><h1>10,439 tokens before any work</h1><p class="lead">Fixed context is 59% of the 17,584 this session reached. Point at a row to single it out.</p>
+ <ul class="rows" id="rows"></ul>
+ <dl class="facts"><div><dt>Turns</dt><dd>5</dd></div><div><dt>Tool calls</dt><dd>14, none failed</dd></div><div><dt>Cost</dt><dd>$0.336902</dd></div><div><dt>Duration</dt><dd>9m 26s</dd></div><div><dt><label for="win">Context window</label></dt><dd><input id="win" inputmode="numeric" value="200000"> <span id="press"></span></dd></div></dl>
+ <h2>Findings</h2><div class="finds" id="finds"></div>
+ <h2>Tools used</h2><p>list_files, read_file, update_todo_list, write_file, execute_command. The other 18 of 23 stayed idle.</p>
+ <button class="key" data-go="fix"><i class="bits"></i>Take the waste out</button></section>
+<section id="s-fix" hidden><h1 id="fixn"></h1><p class="lead" id="fixs" role="status"></p><div id="fixlist" role="group" aria-label="Fixes"></div>
+ <div class="sheet"><div><h2 id="sheett"></h2><button class="key alt sm" id="copy">Copy</button></div><p id="sheetp"></p><pre id="sheetc" tabindex="0"></pre></div><button class="key" data-go="compare"><i class="bits"></i>Compare the second run</button></section>
+<section id="s-compare" hidden><h1>4,033 tokens lighter</h1><p class="lead">The bands are the second run. The dots above are what it no longer carries.</p><table class="cmp" id="cmp"></table><p class="sm">Task count and permissions match. That the prompt, commit and person were the same is yours to confirm, because the export does not record it.</p><button class="key" data-home><i class="bits"></i>Load another session</button></section>
+<section id="s-jsonl" hidden><h1>Four moments worth another look</h1><p class="lead">A Claude Code session of 21 lines. Each column is a line, and the yellow ones hold a finding. Sample data, made up for this prototype.</p><div class="finds" id="jfinds"></div>
+ <dl class="facts"><div><dt>Total input</dt><dd>470</dd></div><div><dt>Cache read</dt><dd>120</dd></div><div><dt>Output</dt><dd>35</dd></div></dl><h2>What was checked</h2><table><tbody><tr><th>Repeated file request</th><td>2</td></tr><tr><th>Retry after error</th><td>1</td></tr><tr><th>Possible cache interruption</th><td>1</td></tr><tr><th>Large tool output</th><td>0</td></tr><tr><th>Tool that always fails</th><td>Not enough evidence</td></tr></tbody></table><p class="sm">Fix and Compare need an IBM Bob export.</p></section>
+</div></main>
+<figure id="before" hidden><img alt=""></figure>
+<aside aria-label="Prototype controls"><button id="ba" aria-pressed="false">Current site</button><button id="replay">Replay</button></aside>
+<script src="cena.js"></script><script src="app.js"></script></body></html>

@@ -4,6 +4,43 @@ All notable changes to Hindsight are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] — 2026-12-30
+
+A new interface, and support for sessions from other agents.
+
+### Added
+
+- **New visual identity.** The opening page draws one needle for each of the
+  17,584 tokens in the built-in session, then sorts them by source and pulls
+  out the ones that went unused. It works on phones, in both themes, with
+  reduced motion and without WebGL2.
+- **The context next to its numbers.** Diagnose groups the context into rows
+  linked to the needle field; pointing at a row singles out its needles.
+- **Try the fixes.** Fix has switches that estimate what each change removes
+  from the session, or adds to it.
+- **Claude Code and Codex sessions.** Load accepts one saved `.jsonl` and
+  Diagnose reports token coverage, cache interruptions, repeated reads,
+  retries, large results and failing tools. Fix and Compare remain for IBM Bob.
+- **CLI `--input` and `--folder`** to analyse one file or whole directories.
+- **Tools used** are listed in Diagnose, not only the idle ones.
+- Page icon and social image.
+
+### Changed
+
+- The example opens with **Open this session** instead of "See an example".
+- A comparison is marked invalid when a round has no permissions summary.
+  Before, a summary missing from both rounds counted as equal.
+
+### Fixed
+
+- Missing Skills or tool inventory show as unavailable instead of "none", and
+  no longer produce a recommendation.
+- A command run between two reads of the same file no longer makes the second
+  read count as redundant.
+- Tool names outside the known pattern no longer appear in report anomalies.
+- Changing files returns to the top of the page.
+- Singular and plural counts.
+
 ## [0.2.0] — 2026-11-26
 
 First release after the IBM TechXchange 2026 hackathon. Thanks to the original
@@ -58,4 +95,5 @@ team for the foundation this builds on.
 
 Hackathon release.
 
+[0.3.0]: https://github.com/HeitorM50/OsBiruBob/releases/tag/v0.3.0
 [0.2.0]: https://github.com/HeitorM50/OsBiruBob/releases/tag/v0.2.0

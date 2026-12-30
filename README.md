@@ -1,13 +1,15 @@
 # Hindsight
 
+![Hindsight, first place at the IBM TechXchange 2026 Pre-conference Dev Day Hackathon](public/social/cover.png)
+
 > Reads IBM Bob session exports, reveals where an agent configuration wastes
 > context and money, generates a corrected configuration, and **proves** the
 > result by running the same task again.
 
-Built during the IBM TechXchange 2026 Pre-conference Dev Day Hackathon.
+**First place** at the IBM TechXchange 2026 Pre-conference Dev Day Hackathon.
 
 **[Open the public Hindsight demo](https://heitorm50.github.io/OsBiruBob/)** —
-select **“See an example”** to load both embedded, redacted rounds (Round A
+select **“Open this session”** to load both embedded, redacted rounds (Round A
 baseline and Round B after configuration) and walk through the full diagnosis,
 prescriptions, and A/B comparison without an installation, account, API key, or
 network request.
@@ -54,7 +56,17 @@ the final event and measures peak RSS inside each fresh CLI process.
 timeout 300 node --max-old-space-size=256 scripts/check-transcript-memory.cjs
 ```
 
-## What's new in 0.2.0
+## What's new in 0.3.0
+
+- **A new interface.** The opening page draws one needle for each of the 17,584
+  tokens in a real session and shows which ones went unused. The same needles
+  stay beside your numbers in Diagnose, Fix and Compare.
+- **Try a fix before applying it.** Switches in Fix show an estimate of what
+  each change takes out of the session.
+- **Claude Code and Codex sessions** in Diagnose, plus `--input` and `--folder`
+  in the CLI.
+
+## What changed in 0.2.0
 
 The first release after the hackathon focuses on making every recommendation
 something you can apply in IBM Bob and understand without reading the code:
@@ -130,7 +142,7 @@ credentials, telemetry, or runtime network calls.
 ### Public demo
 
 Open <https://heitorm50.github.io/OsBiruBob/> in any browser and select
-**“See an example.”** The demo loads both embedded, redacted exports — Round A
+**“Open this session.”** The demo loads both embedded, redacted exports — Round A
 (baseline) and Round B (after applying Hindsight's configuration) — so every
 step works immediately, including A/B comparison. To analyse your own
 experiment, export a session from IBM Bob (**Tasks → Export JSON**) and drop
@@ -269,7 +281,8 @@ contracts in [`docs/domain-model.md`](docs/domain-model.md), and dependency rule
 ## Third-party software and data
 
 The project is released under the [MIT License](LICENSE). Direct runtime
-dependencies are MIT-licensed. The benchmark uses the public
+dependencies are MIT-licensed; the two embedded fonts, Mona Sans and Onest, use
+the SIL Open Font License 1.1. The benchmark uses the public
 [`IBM/bob-demo`](https://github.com/IBM/bob-demo) repository at commit `cb10cdfb`,
 licensed under Apache-2.0; no Bob demo source code is redistributed here. Catalogue
 entries link to public project documentation but do not bundle or install those

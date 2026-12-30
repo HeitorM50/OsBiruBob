@@ -2,7 +2,9 @@ import React, { useEffect, useRef } from "react";
 import { metrics } from "../domain/types";
 import type { TranscriptFinding } from "../diagnose/transcript";
 import type { TranscriptSummary } from "./analysis";
-import styles from "./App.module.css";
+import { Key } from "./Key";
+import { tokensPerNeedle } from "./field/bands";
+import styles from "./TranscriptScreen.module.css";
 
 const labels = {
   input: "Total input", plainInput: "Uncached input", cacheRead: "Cache read", cacheCreation: "Cache creation",
@@ -32,14 +34,15 @@ function detail({ kind, metric: m }: TranscriptFinding) {
 export function TranscriptScreen({ report, replace }: { report: TranscriptSummary; replace: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, [report]);
+  const perNeedle = tokensPerNeedle(report.lines);
   return (
-    <main className={styles.main} data-testid="diagnose-screen">
-      <section className={styles.transcript}>
-        <div className={styles.resultsHeader}>
+    <main className={styles.transcript} data-testid="diagnose-screen">
           <h1 tabIndex={-1} ref={heading}>{report.source === "claude" ? "Claude Code" : "Codex"} diagnosis</h1>
-          <button type="button" className={styles.clearButton} onClick={replace}>Select another file</button>
-        </div>
-        <div role="status" className={styles.readiness}>
+        <p className="lead with-field">
+          One needle for {perNeedle === 1 ? "each line" : `every ${perNeedle} lines`} of
+          your file.{report.findings.length > 0 && " The yellow ones belong to a finding."}
+        </p>
+        <div role="status" className={styles.status}>
           <strong>{report.status === "partial" ? "Partial results" : "Analysis complete"}</strong>
           {" · "}{plural(report.lines, "line")} · {plural(report.attempts, "tool call")} · {plural(report.findings.length, "finding")}
           {report.verifiedRequests !== null && <p>{plural(report.verifiedRequests, "verified request increment")}</p>}
@@ -55,12 +58,12 @@ export function TranscriptScreen({ report, replace }: { report: TranscriptSummar
         </div>
         <h2>Token usage</h2>
         <p>Coverage counts {report.source === "claude" ? "responses" : "cumulative snapshots"}. A subtotal covers only the measured activity.</p>
-        <dl className={styles.analysisList}>
+        <dl className={styles.usage}>
           {metrics.filter(key => report.source === "claude" ?
             key !== "reasoning" && key !== "providerTotal" : key !== "plainInput").map(key => {
             const field = report.usage[key];
             return (
-              <div className={styles.analysisCard} key={key}>
+              <div key={key}>
                 <dt>{labels[key]}</dt>
                 <dd>
                   <strong>{field.total ?? "Unavailable"}</strong>{field.reason && " · " + field.reason}
@@ -73,7 +76,7 @@ export function TranscriptScreen({ report, replace }: { report: TranscriptSummar
         </dl>
         <h2>Findings</h2>
         {report.findings.map(f => (
-          <article key={f.ordinal} className={styles.exportGuide}>
+          <article key={f.ordinal} className={styles.finding}>
             <h3>{f.ordinal}. {titles[f.kind]}{f.tool && " · " + f.tool}</h3>
             <p>{detail(f)}</p>
             <p>{f.confidence} confidence · {f.positions.map(p =>
@@ -85,7 +88,7 @@ export function TranscriptScreen({ report, replace }: { report: TranscriptSummar
           <li key={c.kind}>{titles[c.kind]} · {c.findings ?? "Unavailable (insufficient evidence)"}</li>
         ))}</ul>
         <p>Fix and Compare are available for IBM Bob exports only.</p>
-      </section>
+        <Key className="next" onClick={replace}>Select another file</Key>
     </main>
   );
 }

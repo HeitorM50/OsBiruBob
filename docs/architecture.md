@@ -188,10 +188,14 @@ produzir um `Comparison` com deltas absolutos e percentuais.
 
 #### Referência visual da F6
 
-`prototipo/Hindsight.html` é a fonte de verdade visual para as telas da F6:
-estrutura em cinco etapas, paleta, tipografia, espaçamento, estados e padrões de
-interação devem partir dele. Os números e textos simulados do protótipo não são
-fonte de domínio — a implementação sempre renderiza os contratos reais do core.
+Desde a 0.3.0, `docs/prototipo-campo-de-agulhas/` é a referência visual, e
+`estilo.json` registra cores, fontes e elementos que a identificam. Os números do
+protótipo não são fonte de domínio: a implementação renderiza os contratos do core.
+
+`src/ui/field/` desenha uma agulha por token. `bands.ts` agrupa o contexto e
+`layout.ts` calcula posições, ambos puros e testados. `renderer.ts` e
+`controller.ts` dependem de WebGL2 e são conferidos no navegador. Sem WebGL2, a
+página recebe a classe `no-field` e mostra a barra de composição no lugar.
 
 #### Entrada
 

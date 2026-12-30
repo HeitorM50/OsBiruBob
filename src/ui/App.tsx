@@ -14,16 +14,20 @@ import {
   type AnalyzedExport,
 } from "./analysis";
 import { TranscriptScreen } from "./TranscriptScreen";
-import styles from "./App.module.css";
+import "./theme.css";
 import { DiagnoseScreen } from "./DiagnoseScreen";
 import { PrescriptionScreen } from "./PrescriptionScreen";
 import { ComparisonScreen } from "./ComparisonScreen";
+import { FixPreview } from "./FixPreview";
+import { Landing, scrollToLoad, type UploadMode } from "./Landing";
+import { NeedleField } from "./field/NeedleField";
+import type { FieldScene } from "./field/controller";
+import { contextBands, mergeBands, type Band, type Slot } from "./field/bands";
 
 const DEMO_MAX_CONTEXT_WINDOW = 270_000;
 
 type Theme = "light" | "dark";
 type Screen = "load" | "diagnose" | "fix" | "compare";
-type UploadMode = "replace" | "set-round-a" | "add-round-b";
 
 const STEPS: ReadonlyArray<{ id: Screen; label: string }> = [
   { id: "load", label: "Load" },
@@ -57,10 +61,12 @@ export interface AppProps {
   exampleContentB?: string;
 }
 
-function roundLabel(index: number): string {
-  if (index === 0) return "Round A";
-  if (index === 1) return "Round B";
-  return `Session ${index + 1}`;
+function sessionBands(analysis: AnalyzedExport): Band[] {
+  return mergeBands(analysis.report.tasks.flatMap((task) =>
+    task.parentId === null && task.context !== null
+      ? [contextBands(task.context, analysis.diagnosis.findings.filter((f) => f.taskId === task.taskId))]
+      : []
+  ));
 }
 
 function nextFrame(): Promise<void> {
@@ -115,6 +121,8 @@ export default function App({
   // Replacing the file keeps the step but still opens a new page.
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "auto" });
+    // Coming back to Load with something open: go to the files, not the opening.
+    if (activeScreen === "load" && (transcript || analyses.length > 0)) scrollToLoad("auto");
   }, [activeScreen, transcript, analyses]);
 
   useEffect(() => {
@@ -122,8 +130,6 @@ export default function App({
   }, [errors]);
 
   const loading = loadingNames.length > 0;
-  const canCompare = analyses.length >= 2;
-  const hasCrossSessionEvidence = analyses.length >= 3;
 
   function withId(value: AnalyzedExport): LoadedAnalysis {
     return { ...value, id: nextId.current++ };
@@ -269,10 +275,9 @@ export default function App({
     if (inputRef.current) inputRef.current.value = "";
   }
 
-  function handleDrop(event: React.DragEvent<HTMLElement>): void {
-    event.preventDefault();
-    if (loading) return;
-    void loadFiles(Array.from(event.dataTransfer.files));
+  function pick(mode: UploadMode): void {
+    uploadModeRef.current = mode;
+    inputRef.current?.click();
   }
 
   function navigateToPrescription(prescriptionId: string): void {
@@ -340,79 +345,100 @@ export default function App({
     [analyses]
   );
 
-  const progressWidth =
-    activeScreen === "compare"
-      ? "100%"
-      : activeScreen === "fix"
-        ? "75%"
-        : activeScreen === "diagnose"
-          ? "50%"
-          : "25%";
+  const bands = useMemo(
+    () => selectedTask?.context
+      ? contextBands(
+          selectedTask.context,
+          selectedAnalysis.diagnosis.findings.filter((f) => f.taskId === selectedTask.taskId)
+        )
+      : [],
+    [selectedTask, selectedAnalysis]
+  );
+  const mcpCost = useMemo(() => {
+    const ids = new Set(
+      selectedAnalysis?.diagnosis.findings.filter((f) => f.taskId === selectedTask?.taskId).map((f) => f.id)
+    );
+    return prescriptions
+      .filter((p) => p.kind === "enable-mcp" && p.findingIds.some((id) => ids.has(id)))
+      .reduce((sum, p) => sum + (p.estimatedTokenCost ?? 0), 0);
+  }, [prescriptions, selectedAnalysis, selectedTask]);
+
+  const [highlight, setHighlight] = useState<Slot | null>(null);
+  const [tried, setTried] = useState<readonly Slot[]>([]);
+  useEffect(() => { setTried([]); }, [selectedTask]);
+  useEffect(() => { setHighlight(null); }, [activeScreen, selectedTask]);
+
+  const scene = useMemo<FieldScene>(() => {
+    if (activeScreen === "load" || (!selectedAnalysis && !transcript)) {
+      return { kind: "landing", dragging: dragActive };
+    }
+    if (transcript) {
+      return {
+        kind: "lines", lines: transcript.lines,
+        marked: transcript.findings.flatMap((f) => f.positions.map((p) => p.line)),
+      };
+    }
+    if (activeScreen === "compare" && analyses[1]) {
+      const [first, second] = [sessionBands(analyses[0]), sessionBands(analyses[1])];
+      if (first.length > 0 && second.length > 0) return { kind: "rounds", first, second };
+      return { kind: "idle" };
+    }
+    if (bands.length === 0) return { kind: "idle" };
+    return {
+      kind: "bands", bands, added: mcpCost,
+      hover: activeScreen === "diagnose" ? highlight : null,
+      cuts: activeScreen === "fix" ? tried : [],
+    };
+  }, [activeScreen, analyses, bands, dragActive, highlight, mcpCost, selectedAnalysis, transcript, tried]);
+
+  const landing = scene.kind === "landing";
+  const hasData = transcript !== null || selectedAnalysis !== undefined;
+
+  function goTo(screen: Screen): void {
+    if (screen === "load" && activeScreen === "load") { scrollToLoad("smooth"); return; }
+    setFocusedFindingId(null);
+    setFocusedPrescriptionId(null);
+    setActiveScreen(screen);
+  }
 
   return (
-    <div className={styles.app} data-theme={theme}>
-      <header className={styles.header}>
-        <div className={styles.headerInner}>
-          <div className={styles.brandBlock}>
-            <span className={styles.brand}>Hindsight</span>
-            <span className={styles.divider} aria-hidden="true" />
-            <span className={styles.currentFile}>
-              {transcript ? "Local JSONL" : analyses[0]?.fileName ?? "no file"}
-            </span>
-          </div>
+    <div className={landing ? "app landing" : "app tool"} data-has-data={hasData || undefined}>
+      <a className="skip" href="#main">Skip to content</a>
+      <NeedleField scene={scene} />
 
-          <nav aria-label="Analysis steps" className={styles.steps}>
-            {STEPS.map((step, index) => {
-              const enabled =
-                step.id === "load" || selectedAnalysis !== undefined || (step.id === "diagnose" && !!transcript);
-              const active = activeScreen === step.id;
-              return (
-                <button
-                  key={step.id}
-                  type="button"
-                  className={active ? styles.activeStep : styles.step}
-                  disabled={!enabled}
-                  aria-current={active ? "step" : undefined}
-                  onClick={() => {
-                    if (!enabled) return;
-                    setFocusedFindingId(null);
-                    setFocusedPrescriptionId(null);
-                    setActiveScreen(step.id);
-                  }}
-                >
-                  {index + 1} · {step.label}
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className={styles.headerActions}>
-            <span className={styles.privacyCompact}>
-              <span className={styles.statusDot} aria-hidden="true" />
-              The file never leaves this browser
-            </span>
+      <header data-field-header>
+        <button
+          type="button"
+          className="brand"
+          onClick={() => (landing ? window.scrollTo({ top: 0, behavior: "smooth" }) : goTo("load"))}
+        >
+          Hindsight
+        </button>
+        <span className="file">
+          {transcript ? "Local JSONL" : analyses[0]?.fileName ?? "no file"}
+        </span>
+        <nav aria-label="Analysis steps">
+          {STEPS.map((step) => (
             <button
+              key={step.id}
               type="button"
-              className={styles.themeButton}
-              onClick={toggleTheme}
-              aria-label="Toggle theme"
+              disabled={!(step.id === "load" || selectedAnalysis !== undefined || (step.id === "diagnose" && !!transcript))}
+              aria-current={activeScreen === step.id ? "step" : undefined}
+              onClick={() => goTo(step.id)}
             >
-              {theme === "light" ? "Dark theme" : "Light theme"}
+              {step.label}
             </button>
-          </div>
-        </div>
-        <div className={styles.progressTrack} aria-hidden="true">
-          <div
-            className={styles.progressValue}
-            style={{ width: progressWidth }}
-          />
-        </div>
+          ))}
+        </nav>
+        <button type="button" className="theme" onClick={toggleTheme}>
+          {theme === "light" ? "Dark theme" : "Light theme"}
+        </button>
       </header>
 
       <input
         ref={inputRef}
         id={inputId}
-        className={styles.fileInput}
+        hidden
         type="file"
         accept=".json,.jsonl,application/json,application/x-ndjson"
         multiple
@@ -425,327 +451,72 @@ export default function App({
         }}
       />
 
-      {loading && activeScreen !== "load" && (
-        <div className={styles.exportGuide} role="status">Analyzing local session data…</div>
-      )}
-      {activeScreen === "diagnose" && transcript ? (
-        <TranscriptScreen report={transcript} replace={() => {
-          uploadModeRef.current = "replace";
-          inputRef.current?.click();
-        }} />
-      ) : activeScreen === "diagnose" && selectedAnalysis ? (
-        <DiagnoseScreen
-          context={selectedTask?.context ?? null}
-          findings={diagnoseFindings}
-          blockers={blockers.filter((item) => item.taskId === selectedTask?.taskId)}
-          prescriptions={prescriptions}
-          onNavigateToPrescription={navigateToPrescription}
-          focusedFindingId={focusedFindingId}
-          tasks={rootTasks}
-          selectedTaskIndex={safeTaskIndex}
-          onSelectTaskIndex={setSelectedTaskIndex}
-          maxContextWindowInput={maxContextWindowInput}
-          onMaxContextWindowChange={(value) => {
-            setMaxContextWindowInput(value);
-            setContextWindowAssumed(false);
-          }}
-          contextWindowAssumed={contextWindowAssumed}
-        />
-      ) : activeScreen === "fix" && selectedAnalysis ? (
-        <main className={styles.prescriptionMain}>
-          <PrescriptionScreen
-            prescriptions={prescriptions}
-            findings={selectedAnalysis.diagnosis.findings}
-            blockers={blockers}
-            rootTaskIds={rootTasks.map((task) => task.taskId)}
-            existingAgentsMd={null}
-            onNavigateToFinding={navigateToFinding}
-            focusedPrescriptionId={focusedPrescriptionId}
-          />
-        </main>
-      ) : activeScreen === "compare" && selectedAnalysis ? (
-        <ComparisonScreen
-          comparison={comparison}
-          roundA={selectedAnalysis.report}
-          onAddRoundB={() => {
-            uploadModeRef.current = "add-round-b";
-            inputRef.current?.click();
-          }}
-          onViewPrescriptions={() => {
-            setFocusedPrescriptionId(null);
-            setActiveScreen("fix");
-          }}
+      {landing ? (
+        <Landing
+          loading={loading}
+          loadingNames={loadingNames}
+          errors={errors}
+          errorRef={errorRef}
+          analyses={analyses}
+          hasTranscript={transcript !== null}
+          onExample={() => void loadExample()}
+          onPick={pick}
+          onFiles={(files) => void loadFiles(files)}
+          onDragging={setDragActive}
+          onReturn={() => setActiveScreen("diagnose")}
+          onClear={clearAnalyses}
         />
       ) : (
-        <main className={styles.main}>
-          <section className={styles.intro}>
-            <h1>The retrospective your agent session never had</h1>
-            <p>
-              Drop one Claude Code or Codex JSONL session to inspect token usage
-              and tool activity. IBM Bob JSON exports also support configuration
-              fixes and comparison between rounds.
-            </p>
-          </section>
-
-          {loading ? (
-            <section
-              className={styles.loadingPanel}
-              aria-busy="true"
-              aria-live="polite"
-            >
-              <span className={styles.spinner} aria-hidden="true" />
-              <h2>
-                Analyzing <code>{loadingNames.join(", ")}</code>
-              </h2>
-              <p>Not a single byte left your machine.</p>
-              <ol className={styles.loadingSteps}>
-                <li>Validating the export format</li>
-                <li>Extracting context and tool metrics</li>
-                <li>Running the available detectors</li>
-              </ol>
-            </section>
-          ) : (
-            <section
-              className={`${styles.dropzone} ${dragActive ? styles.dropzoneActive : ""}`}
-              onDragEnter={(event) => {
-                event.preventDefault();
-                setDragActive(true);
+        <div className="panel" id="main" key={activeScreen}>
+          {loading && <p className="busy" role="status">Analyzing local session data…</p>}
+          {transcript ? (
+            <TranscriptScreen report={transcript} replace={() => pick("replace")} />
+          ) : activeScreen === "diagnose" ? (
+            <DiagnoseScreen
+              context={selectedTask?.context ?? null}
+              bands={bands}
+              onHighlightBand={setHighlight}
+              onContinue={() => goTo("fix")}
+              findings={diagnoseFindings}
+              blockers={blockers.filter((item) => item.taskId === selectedTask?.taskId)}
+              prescriptions={prescriptions}
+              onNavigateToPrescription={navigateToPrescription}
+              focusedFindingId={focusedFindingId}
+              tasks={rootTasks}
+              selectedTaskIndex={safeTaskIndex}
+              onSelectTaskIndex={setSelectedTaskIndex}
+              maxContextWindowInput={maxContextWindowInput}
+              onMaxContextWindowChange={(value) => {
+                setMaxContextWindowInput(value);
+                setContextWindowAssumed(false);
               }}
-              onDragOver={(event) => event.preventDefault()}
-              onDragLeave={() => setDragActive(false)}
-              onDrop={handleDrop}
-              data-testid="dropzone"
-            >
-              <div className={styles.dropIcon} aria-hidden="true">
-                ↓
-              </div>
-              <h2>Drop your export files here</h2>
-              <p>or pick them from your computer · JSON or JSONL</p>
-              <div className={styles.dropActions}>
-                <button
-                  type="button"
-                  className={styles.primaryButton}
-                  onClick={() => void loadExample()}
-                >
-                  See an example — real session, built in
-                </button>
-                <button
-                  type="button"
-                  className={styles.secondaryButton}
-                  onClick={() => {
-                    uploadModeRef.current = "replace";
-                    inputRef.current?.click();
-                  }}
-                >
-                  Select files
-                </button>
-              </div>
-              <small>Nothing to install, no account, no API key.</small>
-            </section>
-          )}
-
-          <section
-            className={styles.roundSlots}
-            aria-label="Round A and Round B slots"
-          >
-            <article className={styles.slotCard} data-testid="slot-round-a">
-              <div className={styles.slotHeader}>
-                <strong>Round A — Baseline</strong>
-                <span className={styles.slotStatus}>
-                  {analyses[0] ? "Loaded" : "Required"}
-                </span>
-              </div>
-              <p className={styles.slotDesc}>
-                Your baseline IBM Bob session before applying configuration
-                changes.
-              </p>
-              <button
-                type="button"
-                className={styles.slotButton}
-                disabled={!!transcript || loading}
-                onClick={() => {
-                  uploadModeRef.current = "set-round-a";
-                  inputRef.current?.click();
-                }}
-              >
-                {analyses[0] ? "Replace Round A" : "Select Round A"}
-              </button>
-            </article>
-
-            <article className={styles.slotCard} data-testid="slot-round-b">
-              <div className={styles.slotHeader}>
-                <strong>Round B — After fixes (optional)</strong>
-                <span className={styles.slotStatus}>
-                  {analyses[1] ? "Loaded" : "Optional"}
-                </span>
-              </div>
-              <p className={styles.slotDesc}>
-                The same task re-run in a clean conversation after applying
-                Hindsight&apos;s fixes, to enable A/B comparison.
-              </p>
-              <button
-                type="button"
-                className={styles.slotButton}
-                disabled={!!transcript || loading}
-                onClick={() => {
-                  uploadModeRef.current = "add-round-b";
-                  inputRef.current?.click();
-                }}
-              >
-                {analyses[1] ? "Replace Round B" : "Select Round B"}
-              </button>
-            </article>
-          </section>
-
-          <section
-            className={styles.exportGuide}
-            aria-label="How to export a session from IBM Bob"
-          >
-            <h2>How to export a session from IBM Bob</h2>
-            <ol className={styles.exportSteps}>
-              <li>
-                Open the <strong>Tasks</strong> panel in IBM Bob IDE.
-              </li>
-              <li>
-                Open the menu on the task you want to inspect and choose{" "}
-                <strong>Export JSON</strong> (<code>Tasks → Export JSON</code>).
-              </li>
-              <li>
-                Save the generated <code>.json</code> file and drop it above or
-                pick it in the Round A / Round B slots.
-              </li>
-            </ol>
-            <p className={styles.exportNote}>
-              Everything runs locally in your browser — your export never leaves
-              this machine and is cleared on reload.
-            </p>
-          </section>
-
-          <section
-            className={styles.capabilities}
-            aria-label="Capabilities by number of files"
-          >
-            <article className={styles.capabilityCard}>
-              <strong>1 file</strong>
-              <span>Full session diagnosis</span>
-            </article>
-            <article className={styles.capabilityCard}>
-              <strong>2 files</strong>
-              <span>A/B comparison of the same task</span>
-            </article>
-            <article className={styles.privacyCard}>
-              <strong>
-                <span className={styles.statusDot} aria-hidden="true" />
-                100% local processing
-              </strong>
-              <span>
-                The export can contain code, paths and commands. No file is
-                uploaded or stored; the analysis runs offline in this browser.
-              </span>
-            </article>
-          </section>
-
-          {errors.length > 0 && (
-            <section
-              className={styles.errorList}
-              ref={errorRef}
-              tabIndex={-1}
-              aria-label="Rejected files"
-              aria-live="polite"
-            >
-              {errors.map((error) => (
-                <article className={styles.errorCard} key={error.id}>
-                  <span className={styles.errorIcon} aria-hidden="true">
-                    !
-                  </span>
-                  <div>
-                    <h2>
-                      {error.code === "not-bob-export"
-                        ? "Valid JSON, but not a Bob session export"
-                        : "We could not read this file"}
-                    </h2>
-                    <p>
-                      <code>{error.fileName}</code> — {error.message}
-                    </p>
-                  </div>
-                </article>
-              ))}
-            </section>
-          )}
-
-          {transcript && (
-            <section className={styles.exportGuide}>
-              <h2>JSONL session loaded</h2>
-              <button type="button" className={styles.clearButton} onClick={() => setActiveScreen("diagnose")}>Return to diagnosis</button>{" "}
-              <button type="button" className={styles.clearButton} onClick={clearAnalyses}>Clear analyses</button>
-            </section>
-          )}
-
-          {analyses.length > 0 && (
-            <section className={styles.results} aria-label="Analyzed files">
-              <div className={styles.resultsHeader}>
-                <div>
-                  <span className={styles.eyebrow}>Input complete</span>
-                  <h2>
-                    {analyses.length}{" "}
-                    {analyses.length === 1
-                      ? "session analyzed"
-                      : "sessions analyzed"}
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  className={styles.clearButton}
-                  onClick={clearAnalyses}
-                >
-                  Clear analyses
-                </button>
-              </div>
-
-              <ol className={styles.analysisList}>
-                {analyses.map((analysis, index) => {
-                  const taskCount = analysis.report.totals.taskCount;
-                  const turnCount = analysis.report.totals.assistantTurns;
-                  const findingCount = analysis.diagnosis.findings.length;
-                  return (
-                    <li key={analysis.id} className={styles.analysisCard}>
-                      <div>
-                        <span className={styles.roundBadge}>
-                          {roundLabel(index)}
-                        </span>
-                        {analysis.source === "demo" && (
-                          <span className={styles.demoBadge}>Example</span>
-                        )}
-                      </div>
-                      <code>{analysis.fileName}</code>
-                      <span>
-                        {taskCount} {taskCount === 1 ? "task" : "tasks"} ·{" "}
-                        {turnCount} {turnCount === 1 ? "turn" : "turns"} ·{" "}
-                        {findingCount}{" "}
-                        {findingCount === 1 ? "finding" : "findings"}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
-
-              <div className={styles.readiness} role="status">
-                <p>
-                  <strong>Diagnosis ready.</strong>{" "}
-                  {canCompare
-                    ? "Rounds A and B identified; the comparison is enabled."
-                    : "Add a Round B to enable the comparison."}
-                </p>
-                {hasCrossSessionEvidence && (
-                  <p>
-                    Three or more sessions available for future recurring
-                    analyses.
-                  </p>
+              contextWindowAssumed={contextWindowAssumed}
+            />
+          ) : activeScreen === "fix" ? (
+            <main>
+              <PrescriptionScreen
+                prescriptions={prescriptions}
+                findings={selectedAnalysis.diagnosis.findings}
+                blockers={blockers}
+                rootTaskIds={rootTasks.map((task) => task.taskId)}
+                existingAgentsMd={null}
+                onNavigateToFinding={navigateToFinding}
+                focusedPrescriptionId={focusedPrescriptionId}
+                preview={bands.length > 0 && (
+                  <FixPreview bands={bands} mcpCost={mcpCost} active={tried} onChange={setTried} />
                 )}
-              </div>
-            </section>
+                onContinue={() => goTo("compare")}
+              />
+            </main>
+          ) : (
+            <ComparisonScreen
+              comparison={comparison}
+              roundA={selectedAnalysis.report}
+              onAddRoundB={() => pick("add-round-b")}
+              onViewPrescriptions={() => goTo("fix")}
+            />
           )}
-        </main>
+        </div>
       )}
     </div>
   );

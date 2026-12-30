@@ -23,6 +23,7 @@ import type {
 import { blockerMessage, findingKindLabel } from "./finding-labels";
 import { formatInteger, formatTokens } from "./format";
 import { InlineSensitiveReveal, isSensitiveEvidence } from "./SensitiveReveal";
+import { Key } from "./Key";
 import styles from "./PrescriptionScreen.module.css";
 
 // ---------------------------------------------------------------------------
@@ -42,6 +43,9 @@ export interface PrescriptionScreenProps {
   onNavigateToFinding?: (findingId: string) => void;
   /** Optional prescription ID to focus when arriving from Diagnose's "See fix →". */
   focusedPrescriptionId?: string | null;
+  /** Switches that try the fixes on the needle field. */
+  preview?: React.ReactNode;
+  onContinue?: () => void;
 }
 
 type TabId = "tools" | "skills" | "agents-md" | "mcps";
@@ -890,6 +894,8 @@ export function PrescriptionScreen({
   existingAgentsMd,
   onNavigateToFinding,
   focusedPrescriptionId = null,
+  preview,
+  onContinue,
 }: PrescriptionScreenProps): React.JSX.Element {
   const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
   const cardRefs = useRef<Map<string, HTMLElement | null>>(new Map());
@@ -1044,7 +1050,6 @@ export function PrescriptionScreen({
   return (
     <div className={styles.screen} data-testid="fix-screen">
       <header className={styles.header}>
-        <div className={styles.eyebrow}>Fix</div>
         <h1 className={styles.title}>
           Corrected configuration, ready to copy.
         </h1>
@@ -1053,6 +1058,8 @@ export function PrescriptionScreen({
           the finding that produced it.
         </p>
       </header>
+
+      {preview}
 
       {rootTaskIds.map((taskId, index) => {
         const blocker = blockers.find(item => item.taskId === taskId && item.kind === "skill-overhead");
@@ -1154,6 +1161,8 @@ export function PrescriptionScreen({
           </div>
         </>
       )}
+
+      {onContinue && <Key className="next" onClick={onContinue}>Compare the second run</Key>}
     </div>
   );
 }

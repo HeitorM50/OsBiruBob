@@ -1,0 +1,15 @@
+.transcript { overflow-wrap: anywhere; }
+.transcript h1 { scroll-margin-top: 10rem; }
+.transcript h1:focus { outline: none; }
+.transcript h2 { margin: 46px 0 12px; }
+.transcript h3 { font-size: 18px; font-weight: 650; }
+.transcript summary { min-height: 44px; padding-top: 10px; font-weight: 650; cursor: pointer; }
+.status { padding: 16px 18px; background: var(--soft); }
+.usage { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin: 18px 0 0; }
+.usage > div { padding: 14px 0; border-bottom: 2px solid var(--line); }
+.usage dt { color: var(--ink2); font-size: 15px; }
+.usage dd { margin: 0; font-size: 16px; }
+.usage strong { font: 780 24px var(--display); font-stretch: 112%; }
+.finding { padding: 16px 0; border-bottom: 2px solid var(--line); }
+.finding p { margin-top: 4px; color: var(--ink2); font-size: 16px; }
+@media (max-width: 520px) { .usage { grid-template-columns: minmax(0, 1fr); } }

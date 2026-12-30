@@ -50,6 +50,8 @@ src/
   prescribe/        F4: generates config artifacts from Finding[] + catalogues
   compare/          F5: diffs two ObserveReports → Comparison
   ui/               F6: the React SPA — this is the product
+    theme.css       design tokens and page styles; estilo.json lists what must not drift
+    field/          needle field: bands.ts and layout.ts are pure, the rest is WebGL2
   cli.ts            F6: same core, terminal output — dev tool only
 ```
 

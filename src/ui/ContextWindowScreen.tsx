@@ -205,9 +205,10 @@ function StackedBar({
 
   const MIN_LABEL_PCT = 10;
 
+  // The needle field shows the same shares, so this only appears without it.
   return (
     <div
-      className={styles.barOuter}
+      className={`${styles.barOuter} without-field`}
       role="group"
       aria-label="Context window breakdown"
     >
@@ -261,8 +262,8 @@ interface BreakdownTableProps {
 
 function BreakdownTable({ segments }: BreakdownTableProps): React.JSX.Element {
   return (
-    <div className={styles.tableSection} data-testid="context-legend">
-      <h2 className={styles.tableSectionTitle}>Context composition</h2>
+    <details className={styles.tableSection} data-testid="context-legend">
+      <summary>Every source in the export</summary>
       <div className={styles.tableScroll}>
         <div className={styles.tableInner}>
           <div className={styles.tableHeader}>
@@ -342,7 +343,7 @@ function BreakdownTable({ segments }: BreakdownTableProps): React.JSX.Element {
           })}
         </div>
       </div>
-    </div>
+    </details>
   );
 }
 
@@ -407,9 +408,8 @@ export default function ContextWindowScreen({
     <>
       {!embedded && (
         <>
-          <div className={styles.sectionLabel}>Diagnose · context window</div>
           <h1 className={styles.heading}>
-            {formatTokens(fixedOverhead)} of fixed overhead before work begins
+            {formatTokens(fixedOverhead)} before any work
           </h1>
         </>
       )}

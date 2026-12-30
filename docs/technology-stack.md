@@ -53,7 +53,9 @@ ferramenta de desenvolvimento sobre o mesmo core.
 | UI | Biblioteca de componentes | **[React](https://react.dev/)** `^18` |
 | UI | Bundler e dev server | **[Vite](https://vite.dev/)** `^5` + `@vitejs/plugin-react` |
 | UI | Build offline | `vite-plugin-singlefile` — HTML autocontido, inclusive em `file://` |
-| UI | Estilo | CSS Modules — nativo do Vite, zero dependência |
+| UI | Estilo | `src/ui/theme.css` (tokens e página) + CSS Modules por tela — nativo do Vite |
+| UI | Campo de agulhas | WebGL2 direto em `src/ui/field/`, sem biblioteca; sem WebGL2 a página usa CSS |
+| UI | Fontes | Mona Sans e Onest (OFL-1.1), subconjunto latino embutido no HTML |
 | CLI | Parsing de argumentos | `process.argv` manual — a CLI tem poucas flags |
 | CLI | Bundler | **[tsup](https://tsup.egoist.dev/)** `^8` |
 | CLI | Output de terminal | **[chalk](https://github.com/chalk/chalk)** `^5` |

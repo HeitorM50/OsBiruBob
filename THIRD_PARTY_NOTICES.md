@@ -11,6 +11,8 @@ direct dependencies and public sources; transitive package metadata remains in
 | React / React DOM | MIT | Browser UI |
 | Zod | MIT | Export validation |
 | Chalk | MIT | Development CLI output |
+| Mona Sans (`@fontsource-variable/mona-sans`) | OFL-1.1 | Titles; Latin subset embedded in the page |
+| Onest (`@fontsource-variable/onest`) | OFL-1.1 | Text; Latin subset embedded in the page |
 
 ## Direct development dependencies
 

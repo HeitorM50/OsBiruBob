@@ -77,7 +77,8 @@ describe("transcript CLI", () => {
       const result = await run("--input", file, "--json");
       expect(JSON.parse(result.out).error).toBe("limit");
     } finally { rmSync(dir, { recursive: true }); }
-  });
+    // 90,000 records: slow when the whole suite shares the CPU.
+  }, 30_000);
 });
 
 it("rejects symlink roots and charges directory enumeration before retaining paths", async () => {

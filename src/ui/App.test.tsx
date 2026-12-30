@@ -24,7 +24,7 @@ function exportFile(name: string): File {
 
 async function returnToLoadAfterAnalysis(): Promise<void> {
   await screen.findByTestId("diagnose-screen");
-  fireEvent.click(screen.getByRole("button", { name: "1 · Load" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load" }));
 }
 
 describe("App Load → Diagnose → Fix → Compare flow", () => {
@@ -33,25 +33,25 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
 
     expect(
       screen.getByRole("heading", {
-        name: "The retrospective your agent session never had",
+        name: "Your agent carried all this.",
       })
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: /See an example/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open this session" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Select files" })).toBeTruthy();
     expect(screen.getByText("100% local processing")).toBeTruthy();
     expect(screen.getByText(/No file is uploaded/)).toBeTruthy();
 
-    expect(screen.getByRole("button", { name: "1 · Load" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Load" })).toBeTruthy();
     expect(
-      (screen.getByRole("button", { name: "2 · Diagnose" }) as HTMLButtonElement)
+      (screen.getByRole("button", { name: "Diagnose" }) as HTMLButtonElement)
         .disabled
     ).toBe(true);
     expect(
-      (screen.getByRole("button", { name: "3 · Fix" }) as HTMLButtonElement)
+      (screen.getByRole("button", { name: "Fix" }) as HTMLButtonElement)
         .disabled
     ).toBe(true);
     expect(
-      (screen.getByRole("button", { name: "4 · Compare" }) as HTMLButtonElement)
+      (screen.getByRole("button", { name: "Compare" }) as HTMLButtonElement)
         .disabled
     ).toBe(true);
   });
@@ -61,7 +61,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     vi.stubGlobal("fetch", fetchSpy);
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /See an example/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open this session" }));
     await returnToLoadAfterAnalysis();
 
     expect(screen.getByText("Round A")).toBeTruthy();
@@ -75,7 +75,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
   it("advances to unified Diagnose with summary, context bar+legend, and findings without duplicate projectRules alert", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /See an example/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open this session" }));
 
     expect(await screen.findByTestId("diagnose-screen")).toBeTruthy();
     expect(screen.getByTestId("context-summary-row")).toBeTruthy();
@@ -91,7 +91,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     expect(screen.getByTestId("breakdown-tokens-projectRules").textContent).toBe("0 tokens");
     expect(
       screen.getByRole("heading", {
-        name: "10,439 tokens of fixed overhead before work begins",
+        name: "10,439 tokens before any work",
       })
     ).toBeTruthy();
     expect(screen.getByTestId("assumed-badge").textContent).toBe("assumed");
@@ -104,7 +104,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
 
     // Findings are rendered directly on Diagnose with shared labels
     expect(screen.getByText("Project rules missing")).toBeTruthy();
-    expect(screen.getByText("Idle tools")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Findings" })).getByText("Idle tools")).toBeTruthy();
     expect(screen.getByText("Undeclared skill overhead")).toBeTruthy();
     expect(screen.getByText("MCP server candidate")).toBeTruthy();
     expect(screen.getAllByText("No findings of this type.")).toHaveLength(3);
@@ -114,7 +114,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
   it("navigates bidirectionally between Diagnose findings and Fix prescriptions", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /See an example/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open this session" }));
     expect(await screen.findByTestId("diagnose-screen")).toBeTruthy();
 
     // Click "See fix →" on the MCP server candidate finding
@@ -145,10 +145,10 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
   it("opens Fix with only non-empty tabs (no Subagents) and new core fields", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /See an example/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open this session" }));
     expect(await screen.findByTestId("diagnose-screen")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "3 · Fix" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fix" }));
     expect(
       screen.getByRole("heading", {
         name: "Corrected configuration, ready to copy.",
@@ -183,7 +183,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     expect(screen.getByText("Round A")).toBeTruthy();
 
     const compareStep = screen.getByRole("button", {
-      name: "4 · Compare",
+      name: "Compare",
     }) as HTMLButtonElement;
     expect(compareStep.disabled).toBe(false);
     fireEvent.click(compareStep);
@@ -210,7 +210,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
 
     await returnToLoadAfterAnalysis();
     expect(screen.getByText("Round B")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "4 · Compare" }));
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
 
     expect(screen.getByText("Valid export metrics")).toBeTruthy();
     expect(
@@ -243,7 +243,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     });
     expect(await screen.findByTestId("diagnose-screen")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "3 · Fix" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fix" }));
     fireEvent.click(screen.getByRole("tab", { name: /^AGENTS\.md/ }));
     const diffText =
       screen.getByLabelText("AGENTS.md diff").textContent ?? "";
@@ -257,11 +257,11 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     vi.stubGlobal("scrollTo", scrollTo);
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /See an example/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open this session" }));
     expect(await screen.findByTestId("diagnose-screen")).toBeTruthy();
 
     scrollTo.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "1 · Load" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
 
     expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "auto" });
   });
@@ -270,7 +270,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     const readText = vi.fn(async () => sampleExport);
     render(<App readText={readText} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /See an example/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open this session" }));
     await returnToLoadAfterAnalysis();
     expect(screen.getAllByText("sample-export.json").length).toBeGreaterThan(0);
 
@@ -311,7 +311,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     });
     await screen.findByTestId("diagnose-screen");
 
-    fireEvent.click(screen.getByRole("button", { name: "4 · Compare" }));
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
     const fileInput = screen.getByLabelText(
       "Select IBM Bob JSON exports or one Claude Code or Codex JSONL session"
     ) as HTMLInputElement;
@@ -409,7 +409,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     });
     await screen.findByTestId("diagnose-screen");
 
-    fireEvent.click(screen.getByRole("button", { name: "4 · Compare" }));
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
     const fileInput = screen.getByLabelText(
       "Select IBM Bob JSON exports or one Claude Code or Codex JSONL session"
     ) as HTMLInputElement;
@@ -424,7 +424,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
 
   it("stays on Load when one of the example exports fails validation", async () => {
     render(<App exampleContent={sampleExport} exampleContentB="{" />);
-    fireEvent.click(screen.getByRole("button", { name: /See an example/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open this session" }));
 
     expect(await screen.findByText(/rodada-b\.json/)).toBeTruthy();
     expect(screen.queryByTestId("diagnose-screen")).toBeNull();
@@ -453,12 +453,12 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     fireEvent.click(within(idle).getByRole("button", { name: /See fix/ }));
     expect(screen.getAllByText(/Estimate unavailable/).length).toBeGreaterThan(1);
     expect(screen.queryByRole("tab", { name: /^Skills/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "2 · Diagnose" }));
+    fireEvent.click(screen.getByRole("button", { name: "Diagnose" }));
     expect(
       screen.getByRole("heading", { name: "Context window breakdown unavailable" })
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "2 · Diagnose" }).getAttribute("aria-current")
+      screen.getByRole("button", { name: "Diagnose" }).getAttribute("aria-current")
     ).toBe("step");
     expect(screen.queryByTestId("dropzone")).toBeNull();
   });
@@ -506,7 +506,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     exportWithPayload.tasks[0].messages[0].data.content = payload;
     render(<App exampleContent={JSON.stringify(exportWithPayload)} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /See an example/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open this session" }));
 
     expect(await screen.findByTestId("diagnose-screen")).toBeTruthy();
     expect(document.querySelector("script[data-export-xss='yes']")).toBeNull();
@@ -521,7 +521,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     await returnToLoadAfterAnalysis();
     expect(screen.getAllByText("private-session.json").length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole("button", { name: /See an example/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open this session" }));
     await returnToLoadAfterAnalysis();
     expect(screen.getAllByText(/sample-export\.json/).length).toBeGreaterThan(0);
     expect(screen.queryByText("private-session.json")).toBeNull();
@@ -533,19 +533,19 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
 
   it("does not persist analyses across remounts and supports the ephemeral theme", async () => {
     const first = render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Toggle theme" }));
-    expect(screen.getByRole("button", { name: "Toggle theme" }).textContent).toBe(
+    fireEvent.click(screen.getByRole("button", { name: /^(Dark|Light) theme$/ }));
+    expect(screen.getByRole("button", { name: /^(Dark|Light) theme$/ }).textContent).toBe(
       "Light theme"
     );
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.documentElement.style.colorScheme).toBe("dark");
-    fireEvent.click(screen.getByRole("button", { name: /See an example/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open this session" }));
     expect(await screen.findByTestId("diagnose-screen")).toBeTruthy();
     first.unmount();
 
     render(<App />);
     expect(screen.queryByLabelText("Analyzed files")).toBeNull();
-    expect(screen.getByRole("button", { name: "Toggle theme" }).textContent).toBe(
+    expect(screen.getByRole("button", { name: /^(Dark|Light) theme$/ }).textContent).toBe(
       "Dark theme"
     );
     expect(document.documentElement.dataset.theme).toBe("light");
@@ -564,7 +564,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     );
 
     render(<App />);
-    expect(screen.getByRole("button", { name: "Toggle theme" }).textContent).toBe(
+    expect(screen.getByRole("button", { name: /^(Dark|Light) theme$/ }).textContent).toBe(
       "Light theme"
     );
     expect(document.documentElement.dataset.theme).toBe("dark");
@@ -573,7 +573,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
 
   it("shows a controlled error when the embedded example is invalid", async () => {
     render(<App exampleContent="" exampleContentB="" />);
-    fireEvent.click(screen.getByRole("button", { name: /See an example/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open this session" }));
 
     expect((await screen.findAllByText(/This file is empty/)).length).toBeGreaterThan(0);
     expect(screen.queryByText("Round A")).toBeNull();
@@ -676,7 +676,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     expect(screen.getByTestId("fixed-overhead").textContent).toBe("5,000 tokens");
     expect(
       screen.getByRole("heading", {
-        name: "5,000 tokens of fixed overhead before work begins",
+        name: "5,000 tokens before any work",
       })
     ).toBeTruthy();
 
@@ -687,7 +687,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     expect(screen.getByTestId("breakdown-tokens-skills").textContent).toBe("1,541 tokens");
     expect(screen.queryByText("Undeclared skill overhead")).toBeNull();
     expect(screen.getByText(/1 unavailable/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "3 · Fix" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fix" }));
     expect(screen.getByText(/Task 2.*Skill usage unavailable/)).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: /^Skills/ }));
     fireEvent.click(screen.getAllByRole("button", { name: /View finding/ })[0]);
@@ -696,7 +696,7 @@ describe("App Load → Diagnose → Fix → Compare flow", () => {
     expect(screen.getByRole("list", { name: "Tools used from inventory" }).children).toHaveLength(5);
 
     // Check plural "2 tasks" in the Load summary card
-    fireEvent.click(screen.getByRole("button", { name: "1 · Load" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
     expect(screen.getByText(/2 tasks ·/)).toBeTruthy();
   });
 });
@@ -775,8 +775,8 @@ describe("local JSONL diagnosis", () => {
     const heading = await screen.findByRole("heading", { name: "Claude Code diagnosis" });
     expect(document.activeElement).toBe(heading);
     expect(document.body.outerHTML).not.toContain(marker);
-    expect(screen.getByRole("button", { name: /3 · Fix/ }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: /4 · Compare/ }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Fix" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Compare" }).hasAttribute("disabled")).toBe(true);
     fireEvent.click(screen.getByText("Select another file"));
     fireEvent.change(picker(), { target: { files: [session(marker)] } });
     const errors = await screen.findByLabelText("Rejected files");

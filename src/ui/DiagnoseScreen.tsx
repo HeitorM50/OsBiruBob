@@ -3,10 +3,10 @@
  *
  * Combines the former Diagnosis (context window) and Findings screens into
  * four ordered parts with zero duplication:
- *  1. Summary row: fixed overhead, conversation, reported context & pressure
- *  2. Context composition stacked bar + legend
- *  3. Tools used from the selected inventory
- *  4. Findings grouped by type, each with a "See fix →" link to its prescription
+ *  1. Bands: the rows linked to the needle field, and the facts of the task
+ *  2. Context summary, pressure and every source in the export
+ *  3. Findings grouped by type, each with a "See fix →" link to its prescription
+ *  4. Tools used from the selected inventory, and the glossary
  */
 
 import React, { useId } from "react";
@@ -20,12 +20,19 @@ import type {
 import { displayToolName } from "../domain/identifier";
 import ContextWindowScreen from "./ContextWindowScreen";
 import { FindingsScreen } from "./FindingsScreen";
-import { formatTokens } from "./format";
+import { formatCurrency, formatDuration, formatInteger, formatPercent, formatTokens } from "./format";
+import { BandRows } from "./BandRows";
+import { Key } from "./Key";
+import { tokensPerNeedle, totalTokens, type Band, type Slot } from "./field/bands";
 import { Glossary } from "./Glossary";
 import styles from "./DiagnoseScreen.module.css";
 
 export interface DiagnoseScreenProps {
   context: ContextSummary | null;
+  /** The same context, grouped as the needle field draws it. */
+  bands?: readonly Band[];
+  onHighlightBand?: (slot: Slot | null) => void;
+  onContinue?: () => void;
   findings: readonly Finding[];
   blockers: readonly DiagnosticBlocker[];
   prescriptions: readonly Prescription[];
@@ -43,6 +50,9 @@ export interface DiagnoseScreenProps {
 
 export function DiagnoseScreen({
   context,
+  bands = [],
+  onHighlightBand = () => {},
+  onContinue,
   findings,
   blockers,
   prescriptions,
@@ -67,10 +77,12 @@ export function DiagnoseScreen({
     );
   }
 
+  const task = tasks?.[selectedTaskIndex];
+  const perNeedle = tokensPerNeedle(totalTokens(bands));
   const used = tasks?.[selectedTaskIndex]?.toolInventory?.used;
   const heading =
     context !== null
-      ? `${formatTokens(context.fixedOverhead)} of fixed overhead before work begins`
+      ? `${formatTokens(context.fixedOverhead)} before any work`
       : "Context & findings";
 
   return (
@@ -78,7 +90,6 @@ export function DiagnoseScreen({
       <header className={styles.header}>
         <div className={styles.headerRow}>
           <div>
-            <div className={styles.eyebrow}>Diagnose</div>
             <h1 className={styles.heading}>{heading}</h1>
           </div>
 
@@ -107,9 +118,26 @@ export function DiagnoseScreen({
             </div>
           )}
         </div>
+        {context !== null && context.reportedTotal > 0 && (
+          <p className="lead">
+            Fixed context is {formatPercent((context.fixedOverhead / context.reportedTotal) * 100)} of
+            the {formatInteger(context.reportedTotal)} this session reached.
+            <span className="with-field">
+              {perNeedle > 1 && ` One needle is ${perNeedle} tokens.`} Point at a row to single it out.
+            </span>
+          </p>
+        )}
       </header>
 
-      <Glossary />
+      {bands.length > 0 && <BandRows bands={bands} onHighlight={onHighlightBand} />}
+      {task && (
+        <dl className="facts">
+          <div><dt>Turns</dt><dd>{formatInteger(task.turns.length)}</dd></div>
+          <div><dt>Tool calls</dt><dd>{formatInteger(task.toolCalls.length)}</dd></div>
+          <div><dt>Cost</dt><dd>{formatCurrency(task.cost)}</dd></div>
+          <div><dt>Duration</dt><dd>{formatDuration(task.durationMs)}</dd></div>
+        </dl>
+      )}
 
       {context !== null ? (
         <ContextWindowScreen
@@ -135,6 +163,15 @@ export function DiagnoseScreen({
         </section>
       )}
 
+      <FindingsScreen
+        findings={findings}
+        blockers={blockers}
+        prescriptions={prescriptions}
+        onNavigateToPrescription={onNavigateToPrescription}
+        focusedFindingId={focusedFindingId}
+        embedded
+      />
+
       <section className={styles.inventory} aria-labelledby="inventory-title">
         <h2 id="inventory-title">
           Tools used from inventory{used && <span> ({used.length})</span>}
@@ -152,14 +189,9 @@ export function DiagnoseScreen({
         )}
       </section>
 
-      <FindingsScreen
-        findings={findings}
-        blockers={blockers}
-        prescriptions={prescriptions}
-        onNavigateToPrescription={onNavigateToPrescription}
-        focusedFindingId={focusedFindingId}
-        embedded
-      />
+      <Glossary />
+
+      {onContinue && <Key className="next" onClick={onContinue}>Take the waste out</Key>}
     </main>
   );
 }

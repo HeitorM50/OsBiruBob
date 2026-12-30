@@ -1,0 +1,95 @@
+{
+ "nome": "campo-de-agulhas",
+ "refs": "docs/prototipo-campo-de-agulhas",
+ "acento": {
+  "hex": "#ffc400",
+  "matiz": 46,
+  "folga": 16
+ },
+ "paleta": {
+  "amarelo": "#ffc400",
+  "tinta": "#111110",
+  "claro": "#f3f2ee"
+ },
+ "fontes": [
+  "Mona Sans",
+  "Onest",
+  "ui-monospace"
+ ],
+ "semSombra": true,
+ "isento": [],
+ "limites": {
+  "foraPorTela": 3,
+  "media": {
+   "escuro": [
+    20,
+    75
+   ],
+   "acento": [
+    12,
+    60
+   ],
+   "claro": [
+    1,
+    40
+   ],
+   "cinza": [
+    0,
+    25
+   ],
+   "fora": [
+    0,
+    1
+   ]
+  }
+ },
+ "chaves": [
+  {
+   "id": "agulhas",
+   "oque": "uma agulha fina por token, que vira para o ponteiro",
+   "de": "limalha de ferro em campo magnético",
+   "prova": ".field"
+  },
+  {
+   "id": "hachura",
+   "oque": "cada grupo tem um ângulo de hachura, ligado ao seu número",
+   "de": "hachura de corte em desenho técnico",
+   "prova": ".act-bands [data-band]"
+  },
+  {
+   "id": "ima",
+   "oque": "o campo inteiro aponta para onde se solta o arquivo",
+   "de": "ímã",
+   "prova": "[data-drop]"
+  },
+  {
+   "id": "tecla",
+   "oque": "botão é um bloco que afunda",
+   "de": "protótipo aprovado",
+   "prova": ".key"
+  },
+  {
+   "id": "cartaz",
+   "oque": "título largo e pesado, com as agulhas contornando as letras",
+   "de": "Mona Sans expandida",
+   "prova": "[data-clear=letters]"
+  }
+ ],
+ "proibido": [
+  {
+   "oque": "rosa, creme e bloco gordinho (reprovado: infantil)"
+  },
+  {
+   "oque": "grade de cartões com número grande"
+  },
+  {
+   "oque": "terminal verde em preto"
+  },
+  {
+   "oque": "lupa, barbante, carimbo"
+  },
+  {
+   "oque": "segunda cor de destaque"
+  }
+ ]
+}
